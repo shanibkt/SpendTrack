@@ -1,0 +1,97 @@
+import 'package:equatable/equatable.dart';
+
+import '../../../util/app_db_constants.dart';
+
+class CategoryModel extends Equatable {
+  final int? id;
+  final String name;
+  final String iconKey;
+  final String colorHex;
+  final bool isDefault;
+  final int sortOrder;
+  final DateTime createdAt;
+
+  const CategoryModel({
+    this.id,
+    required this.name,
+    required this.iconKey,
+    required this.colorHex,
+    this.isDefault = false,
+    this.sortOrder = 0,
+    required this.createdAt,
+  });
+
+  factory CategoryModel.fromMap(Map<String, Object?> map) => CategoryModel(
+    id: map[AppDbConstants.colId] as int?,
+    name: map[AppDbConstants.colName] as String,
+    iconKey: map[AppDbConstants.colIconCode] as String,
+    colorHex: map[AppDbConstants.colColorHex] as String,
+    isDefault: (map[AppDbConstants.colIsDefault] as int? ?? 0) == 1,
+    sortOrder: map[AppDbConstants.colSortOrder] as int? ?? 0,
+    createdAt: DateTime.parse(map[AppDbConstants.colCreatedAt] as String),
+  );
+
+  Map<String, Object?> toMap() => {
+    if (id != null) AppDbConstants.colId: id,
+    AppDbConstants.colName: name,
+    AppDbConstants.colIconCode: iconKey,
+    AppDbConstants.colColorHex: colorHex,
+    AppDbConstants.colIsDefault: isDefault ? 1 : 0,
+    AppDbConstants.colSortOrder: sortOrder,
+    AppDbConstants.colCreatedAt: createdAt.toIso8601String(),
+  };
+
+  CategoryModel copyWith({
+    int? id,
+    String? name,
+    String? iconKey,
+    String? colorHex,
+    bool? isDefault,
+    int? sortOrder,
+    DateTime? createdAt,
+  }) {
+    return CategoryModel(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      iconKey: iconKey ?? this.iconKey,
+      colorHex: colorHex ?? this.colorHex,
+      isDefault: isDefault ?? this.isDefault,
+      sortOrder: sortOrder ?? this.sortOrder,
+      createdAt: createdAt ?? this.createdAt,
+    );
+  }
+
+  @override
+  List<Object?> get props => [
+    id,
+    name,
+    iconKey,
+    colorHex,
+    isDefault,
+    sortOrder,
+    createdAt,
+  ];
+}
+
+/// Aggregated category spending summary for charts, category manager & analytics.
+class CategorySpendSummary extends Equatable {
+  final CategoryModel category;
+  final double spentAmount;
+  final double percentage;
+  final int transactionCount;
+
+  const CategorySpendSummary({
+    required this.category,
+    required this.spentAmount,
+    required this.percentage,
+    required this.transactionCount,
+  });
+
+  @override
+  List<Object?> get props => [
+    category,
+    spentAmount,
+    percentage,
+    transactionCount,
+  ];
+}

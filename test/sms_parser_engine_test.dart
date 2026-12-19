@@ -1,0 +1,245 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:paisa_flow/service/local_service/seed_data.dart';
+import 'package:paisa_flow/service/local_service/sms/sms_parser_engine.dart';
+import 'package:paisa_flow/util/app_constants.dart';
+
+void main() {
+  final now = DateTime(2026, 12, 18, 14, 30);
+  final categories = SeedData.defaultCategories(now);
+  final senders = SeedData.defaultBankSenders(now);
+
+  group('SmsParserEngine', () {
+    test(
+      'parses HDFC UPI debit SMS with merchant, category, and account mask',
+      () {
+        final outcome = SmsParserEngine.parse(
+          sms: RawSmsMessage(
+            id: '1',
+            sender: 'AD-HDFCBK',
+            body: 'INR 845.00 debited from HDFC Bank A/c XX4821 via UPI to Swiggy Instamart. Ref 4351890214.',
+            receivedAt: now,
+          ),
+          enabledSenders: senders,
+          categories: categories,
+        );
+
+        expect(outcome.log.status, AppConstants.smsStatusParsed);
+        expect(outcome.transaction, isNotNull);
+        final tx = outcome.transaction!;
+        expect(tx.amount, 845.0);
+        expect(tx.type, AppConstants.typeExpense);
+        expect(tx.categoryName, 'Groceries');
+        expect(tx.accountMask, 'HDFC ••4821');
+        expect(tx.referenceNumber, '4351890214');
+        expect(tx.paymentMethod, 'UPI');
+        expect(tx.detectionSource, AppConstants.sourceSms);
+      },
+    );
+
+    test('parses salary credit SMS as income', () {
+      final outcome = SmsParserEngine.parse(
+        sms: RawSmsMessage(
+          id: '2',
+          sender: 'VM-ICICIB',
+          body: 'Rs. 1,18,500.00 credited to ICICI A/c XX9034 via NEFT SALARY.',
+          receivedAt: now,
+        ),
+        enabledSenders: senders,
+        categories: categories,
+      );
+
+      expect(outcome.transaction, isNotNull);
+      expect(outcome.transaction!.amount, 118500.0);
+      expect(outcome.transaction!.type, AppConstants.typeIncome);
+      expect(outcome.transaction!.accountMask, 'ICICI ••9034');
+    });
+
+    test('parses refund SMS and respects detectRefunds flag', () {
+      final raw = RawSmsMessage(
+        id: '3',
+        sender: 'AX-AXISBK',
+        body: 'Refund of INR 1,299.00 from Amazon Pay India credited to Axis Bank Card xx7742.',
+        receivedAt: now,
+      );
+
+      final asRefund = SmsParserEngine.parse(
+        sms: raw,
+        enabledSenders: senders,
+        categories: categories,
+        detectRefunds: true,
+      );
+      expect(asRefund.transaction!.type, AppConstants.typeRefund);
+
+      final asIncome = SmsParserEngine.parse(
+        sms: raw,
+        enabledSenders: senders,
+        categories: categories,
+        detectRefunds: false,
+      );
+      expect(asIncome.transaction!.type, AppConstants.typeIncome);
+    });
+
+    test('ignores OTP and promotional messages', () {
+      final otp = SmsParserEngine.parse(
+        sms: RawSmsMessage(
+          id: '4',
+          sender: 'AD-HDFCBK',
+          body: '849210 is your OTP for NetBanking login. Do not share.',
+          receivedAt: now,
+        ),
+        enabledSenders: senders,
+        categories: categories,
+      );
+
+      expect(otp.transaction, isNull);
+      expect(otp.log.status, AppConstants.smsStatusIgnored);
+    });
+
+    test('flags bank alerts missing amount as unrecognized', () {
+      final unrec = SmsParserEngine.parse(
+        sms: RawSmsMessage(
+          id: '5',
+          sender: 'AD-HDFCBK',
+          body: 'Dear Customer, your HDFC Bank card limit has been updated.',
+          receivedAt: now,
+        ),
+        enabledSenders: senders,
+        categories: categories,
+      );
+
+      expect(unrec.transaction, isNull);
+      expect(unrec.log.status, AppConstants.smsStatusUnrecognized);
+    });
+
+    test(
+      'extracts Avl Bal, multi-line body, and applies learned merchant rules',
+      () {
+        final outcome = SmsParserEngine.parse(
+          sms: RawSmsMessage(
+            id: '6',
+            sender: 'AD-HDFCBK',
+            body: 'INR 1,250.00 debited from HDFC Bank A/c XX4821\nvia UPI to cafe.roast@ybl.\nAvl Bal: INR 84,320.50',
+            receivedAt: now,
+          ),
+          enabledSenders: senders,
+          categories: categories,
+          merchantRules: {'cafe roast': 'Personal Care'},
+        );
+
+        expect(outcome.transaction, isNotNull);
+        expect(outcome.transaction!.amount, 1250.0);
+        expect(outcome.transaction!.merchant, 'Cafe Roast');
+        expect(outcome.transaction!.categoryName, 'Personal Care');
+        expect(outcome.availableBalance, 84320.50);
+      },
+    );
+
+    test('BUG-01: avoids false expense on postpaid/pending/consent & treats CC bill as transfer', () {
+      final postpaidBill = SmsParserEngine.parse(
+        sms: RawSmsMessage(
+          id: 'r1',
+          sender: 'JM-AIRTEL',
+          body: 'Your Airtel postpaid bill of Rs 942.00 is generated and due on 28 Dec.',
+          receivedAt: now,
+        ),
+        enabledSenders: senders,
+        categories: categories,
+      );
+      expect(postpaidBill.transaction, isNull);
+      expect(postpaidBill.log.status, AppConstants.smsStatusIgnored);
+
+      final pendingAlert = SmsParserEngine.parse(
+        sms: RawSmsMessage(
+          id: 'r2',
+          sender: 'AD-HDFCBK',
+          body: 'Pending transaction of INR 1,500.00 on Card XX4821 at Hotel.',
+          receivedAt: now,
+        ),
+        enabledSenders: senders,
+        categories: categories,
+      );
+      expect(pendingAlert.transaction, isNull);
+      expect(pendingAlert.log.status, AppConstants.smsStatusIgnored);
+
+      final consentAlert = SmsParserEngine.parse(
+        sms: RawSmsMessage(
+          id: 'r3',
+          sender: 'AD-HDFCBK',
+          body: 'Thank you for your consent on HDFC Bank A/c XX4821 limit INR 50,000.',
+          receivedAt: now,
+        ),
+        enabledSenders: senders,
+        categories: categories,
+      );
+      expect(consentAlert.transaction, isNull);
+
+      final ccBillPayment = SmsParserEngine.parse(
+        sms: RawSmsMessage(
+          id: 'r4',
+          sender: 'AD-HDFCBK',
+          body: 'INR 18,450.00 debited from A/c XX4821 towards Credit Card bill payment.',
+          receivedAt: now,
+        ),
+        enabledSenders: senders,
+        categories: categories,
+      );
+      expect(ccBillPayment.transaction, isNotNull);
+      expect(ccBillPayment.transaction!.type, AppConstants.typeTransfer);
+    });
+
+    test('BUG-02: ignores leading Avl Bal when extracting transaction amount & handles boundary ₹0.01', () {
+      final leadingBal = SmsParserEngine.parse(
+        sms: RawSmsMessage(
+          id: 'r5',
+          sender: 'AD-HDFCBK',
+          body: 'Avl Bal INR 50,000.00. INR 250.75 debited from HDFC A/c XX4821 to Metro.',
+          receivedAt: now,
+        ),
+        enabledSenders: senders,
+        categories: categories,
+      );
+      expect(leadingBal.transaction, isNotNull);
+      expect(leadingBal.transaction!.amount, 250.75);
+      expect(leadingBal.availableBalance, 50000.0);
+
+      final balOnly = SmsParserEngine.parse(
+        sms: RawSmsMessage(
+          id: 'r6',
+          sender: 'AD-HDFCBK',
+          body: 'Your Avl Bal in HDFC A/c XX4821 is INR 45,000.00.',
+          receivedAt: now,
+        ),
+        enabledSenders: senders,
+        categories: categories,
+      );
+      expect(balOnly.transaction, isNull);
+      expect(balOnly.log.status, AppConstants.smsStatusIgnored);
+
+      final onePaisa = SmsParserEngine.parse(
+        sms: RawSmsMessage(
+          id: 'r7',
+          sender: 'AD-HDFCBK',
+          body: 'INR 0.01 credited to HDFC A/c XX4821 for verification.',
+          receivedAt: now,
+        ),
+        enabledSenders: senders,
+        categories: categories,
+      );
+      expect(onePaisa.transaction, isNotNull);
+      expect(onePaisa.transaction!.amount, 0.01);
+
+      final zeroAmount = SmsParserEngine.parse(
+        sms: RawSmsMessage(
+          id: 'r8',
+          sender: 'AD-HDFCBK',
+          body: 'INR 0.00 debited from HDFC A/c XX4821.',
+          receivedAt: now,
+        ),
+        enabledSenders: senders,
+        categories: categories,
+      );
+      expect(zeroAmount.transaction, isNull);
+      expect(zeroAmount.log.status, AppConstants.smsStatusUnrecognized);
+    });
+  });
+}

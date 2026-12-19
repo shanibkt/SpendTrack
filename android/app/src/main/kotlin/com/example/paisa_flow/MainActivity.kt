@@ -1,0 +1,235 @@
+package com.example.paisa_flow
+
+import android.Manifest
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.provider.Telephony
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
+import io.flutter.plugin.common.MethodChannel
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+
+class MainActivity : FlutterActivity() {
+    companion object {
+        private const val CHANNEL = "com.example.paisa_flow/sms"
+        private const val STREAM_CHANNEL = "com.example.paisa_flow/sms_stream"
+        private const val SMS_PERMISSION_REQUEST_CODE = 4207
+        private const val MAX_INBOX_QUERY_LIMIT = 1000
+    }
+
+    private var pendingPermissionResult: MethodChannel.Result? = null
+    private var smsReceiver: SmsBroadcastReceiver? = null
+    private var smsEventSink: EventChannel.EventSink? = null
+    private val smsQueryExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "checkSmsPermission" -> {
+                        val granted = hasReadSmsPermission()
+                        result.success(if (granted) "granted" else "denied")
+                    }
+
+                    "requestSmsPermission" -> {
+                        if (hasReadSmsPermission()) {
+                            result.success("granted")
+                        } else if (pendingPermissionResult != null) {
+                            result.error("IN_PROGRESS", "Permission request already active", null)
+                        } else {
+                            pendingPermissionResult = result
+                            ActivityCompat.requestPermissions(
+                                this,
+                                arrayOf(
+                                    Manifest.permission.READ_SMS,
+                                    Manifest.permission.RECEIVE_SMS
+                                ),
+                                SMS_PERMISSION_REQUEST_CODE
+                            )
+                        }
+                    }
+
+                    "openAppSettings" -> {
+                        try {
+                            val intent = Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.fromParts("package", packageName, null)
+                            )
+                            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            startActivity(intent)
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.success(false)
+                        }
+                    }
+
+                    "readInboxSms" -> {
+                        if (!hasReadSmsPermission()) {
+                            result.success(emptyList<Map<String, Any>>())
+                            return@setMethodCallHandler
+                        }
+                        val requestedLimit = call.argument<Int>("limit") ?: 250
+                        val safeLimit = requestedLimit.coerceIn(1, MAX_INBOX_QUERY_LIMIT)
+                        val sinceMs = call.argument<Number>("sinceMs")?.toLong()
+                        smsQueryExecutor.execute {
+                            val messages = queryInboxSms(safeLimit, sinceMs)
+                            runOnUiThread {
+                                result.success(messages)
+                            }
+                        }
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
+
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, STREAM_CHANNEL)
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    smsEventSink = events
+                    registerLiveSmsReceiver()
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    unregisterLiveSmsReceiver()
+                    smsEventSink = null
+                }
+            })
+    }
+
+    private fun registerLiveSmsReceiver() {
+        if (smsReceiver != null) return
+        val receiver = SmsBroadcastReceiver { payload ->
+            runOnUiThread {
+                smsEventSink?.success(payload)
+            }
+        }
+        val filter = IntentFilter(Telephony.Sms.Intents.SMS_RECEIVED_ACTION)
+        // Require system BROADCAST_SMS permission so untrusted apps cannot spoof bank SMS intents
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(
+                receiver,
+                filter,
+                Manifest.permission.BROADCAST_SMS,
+                null,
+                RECEIVER_EXPORTED
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(
+                receiver,
+                filter,
+                Manifest.permission.BROADCAST_SMS,
+                null
+            )
+        }
+        smsReceiver = receiver
+    }
+
+    private fun unregisterLiveSmsReceiver() {
+        val receiver = smsReceiver ?: return
+        try {
+            unregisterReceiver(receiver)
+        } catch (_: Exception) {
+        }
+        smsReceiver = null
+    }
+
+    override fun onDestroy() {
+        unregisterLiveSmsReceiver()
+        smsQueryExecutor.shutdownNow()
+        super.onDestroy()
+    }
+
+    private fun hasReadSmsPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.READ_SMS
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == SMS_PERMISSION_REQUEST_CODE) {
+            val result = pendingPermissionResult
+            pendingPermissionResult = null
+            if (result != null) {
+                val granted = grantResults.isNotEmpty() &&
+                    grantResults[0] == PackageManager.PERMISSION_GRANTED
+                if (granted) {
+                    result.success("granted")
+                } else {
+                    val permanentlyDenied = !ActivityCompat.shouldShowRequestPermissionRationale(
+                        this,
+                        Manifest.permission.READ_SMS
+                    )
+                    result.success(if (permanentlyDenied) "permanentlyDenied" else "denied")
+                }
+            }
+        }
+    }
+
+    private fun queryInboxSms(limit: Int, sinceMs: Long?): List<Map<String, Any>> {
+        val list = mutableListOf<Map<String, Any>>()
+        val projection = arrayOf(
+            Telephony.Sms._ID,
+            Telephony.Sms.ADDRESS,
+            Telephony.Sms.BODY,
+            Telephony.Sms.DATE
+        )
+        val selection = if (sinceMs != null) "${Telephony.Sms.DATE} > ?" else null
+        val selectionArgs = if (sinceMs != null) arrayOf(sinceMs.toString()) else null
+
+        try {
+            contentResolver.query(
+                Telephony.Sms.Inbox.CONTENT_URI,
+                projection,
+                selection,
+                selectionArgs,
+                "${Telephony.Sms.DATE} DESC"
+            )?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(Telephony.Sms._ID)
+                val senderCol = cursor.getColumnIndexOrThrow(Telephony.Sms.ADDRESS)
+                val bodyCol = cursor.getColumnIndexOrThrow(Telephony.Sms.BODY)
+                val dateCol = cursor.getColumnIndexOrThrow(Telephony.Sms.DATE)
+
+                var count = 0
+                while (cursor.moveToNext() && count < limit) {
+                    val id = cursor.getString(idCol) ?: ""
+                    val sender = cursor.getString(senderCol) ?: "UNKNOWN"
+                    val body = cursor.getString(bodyCol) ?: ""
+                    val dateMs = cursor.getLong(dateCol)
+
+                    if (body.isNotBlank()) {
+                        list.add(
+                            mapOf(
+                                "id" to id,
+                                "sender" to sender,
+                                "body" to body,
+                                "dateMs" to dateMs
+                            )
+                        )
+                        count++
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            return emptyList()
+        }
+        return list
+    }
+}

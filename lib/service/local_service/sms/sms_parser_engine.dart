@@ -1,0 +1,626 @@
+import '../../../data/models/category/category_model.dart';
+import '../../../data/models/sms_tracking/bank_sender_model.dart';
+import '../../../data/models/sms_tracking/sms_log_model.dart';
+import '../../../data/models/transaction/transaction_model.dart';
+import '../../../util/app_constants.dart';
+
+class RawSmsMessage {
+  final String id;
+  final String sender;
+  final String body;
+  final DateTime receivedAt;
+
+  const RawSmsMessage({
+    required this.id,
+    required this.sender,
+    required this.body,
+    required this.receivedAt,
+  });
+}
+
+class ParsedSmsOutcome {
+  final SmsLogModel log;
+  final TransactionModel? transaction;
+  final double? availableBalance;
+
+  const ParsedSmsOutcome({
+    required this.log,
+    this.transaction,
+    this.availableBalance,
+  });
+}
+
+/// Completely offline, deterministic regex + rule-based parser for Indian bank & UPI SMS.
+class SmsParserEngine {
+  SmsParserEngine._();
+
+  static final RegExp _amountRegex = RegExp(
+    r'(?:INR|Rs\.?|₹)\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)',
+    caseSensitive: false,
+    dotAll: true,
+  );
+
+  static final RegExp _balanceRegex = RegExp(
+    r'(?:Avl\.?\s*Bal(?:ance)?|Available\s*Bal(?:ance)?|Clear\s*Bal(?:ance)?|Bal(?:ance)?)(?:\s+(?:in|of|for)\s+[^.\n]{1,40}?)?\s*(?:is|:)?\s*(?:INR|Rs\.?|₹)\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)',
+    caseSensitive: false,
+    dotAll: true,
+  );
+
+  static final RegExp _accountRegex = RegExp(
+    r'(?:A/c|Ac|Acct|Account|Card)\s*(?:no\.?|ending|with)?\s*(?:XX|xx|\*+|x+)?(\d{4})',
+    caseSensitive: false,
+  );
+
+  static final RegExp _refRegex = RegExp(
+    r'(?:Ref(?:\s*No\.?)?|UTR|IMPS|UPI\s*Ref|Txn\s*Id)[:\s#-]*([A-Z0-9]{6,20})',
+    caseSensitive: false,
+  );
+
+  static final RegExp _merchantAfterPreposition = RegExp(
+    r'(?:to|at|towards|for|via\s+UPI\s+to|from)\s+([A-Za-z0-9&\.\-\s@]{2,38}?)(?=\s*(?:\.(?:\s|$)|,|on\s+|via\s+|Ref|UPI|UTR|Avl|Bal|Info|\n|$))',
+    caseSensitive: false,
+    dotAll: true,
+  );
+
+  static final RegExp _vpaRegex = RegExp(
+    r'\b([a-zA-Z0-9._-]{2,24})@[a-zA-Z]{2,14}\b',
+  );
+
+  static final List<String> _ignoreKeywords = [
+    'otp',
+    'one time password',
+    'verification code',
+    'do not share',
+    'congratulations',
+    'pre-approved',
+    'apply now',
+    'offer valid',
+    'upgrade to',
+    'cashback offer',
+    'declined',
+    'failed',
+    'unsuccessful',
+    'pending',
+    'on hold',
+    'due date',
+    'minimum due',
+    'total due',
+    'bill generated',
+    'bill is generated',
+    'statement generated',
+    'mandate setup',
+    'no debit made',
+  ];
+
+  static final List<String> _refundKeywords = [
+    'refund',
+    'refunded',
+    'reversed',
+    'reversal',
+    'credited back',
+    'cashback credited',
+  ];
+
+  static final List<String> _transferKeywords = [
+    'self transfer',
+    'own account',
+    'self account',
+    'transferred to',
+    'wallet load',
+    'credit card bill',
+    'cc bill',
+    'card bill payment',
+    'payment towards credit card',
+    'towards your credit card',
+  ];
+
+  static final List<String> _creditKeywords = [
+    'credited',
+    'received',
+    'deposited',
+    'salary',
+    'neft cr',
+  ];
+
+  static final List<String> _debitKeywords = [
+    'debited',
+    'spent',
+    'paid',
+    'deducted',
+    'withdrawn',
+    'sent',
+    'purchase',
+  ];
+
+  static ParsedSmsOutcome parse({
+    required RawSmsMessage sms,
+    required List<BankSenderModel> enabledSenders,
+    required List<CategoryModel> categories,
+    Map<String, String> merchantRules = const {},
+    bool detectTransfers = true,
+    bool detectRefunds = true,
+  }) {
+    final now = DateTime.now();
+    final lower = sms.body.toLowerCase();
+    final senderUpper = sms.sender.toUpperCase();
+
+    // 1. Check ignored (OTP, promotional, failed, pending, or statement reminders)
+    for (final kw in _ignoreKeywords) {
+      if (_containsPhrase(lower, kw)) {
+        final isOtp = kw.contains('otp') || kw.contains('password');
+        return ParsedSmsOutcome(
+          log: SmsLogModel(
+            senderId: sms.sender,
+            body: sms.body,
+            receivedAt: sms.receivedAt,
+            status: AppConstants.smsStatusIgnored,
+            failureReason: isOtp
+                ? 'Security OTP message (non-transactional)'
+                : 'Promotional, pending, or non-settled alert',
+            createdAt: now,
+          ),
+        );
+      }
+    }
+
+    // 2. Match sender against enabled bank sender IDs (or allow generic bank body)
+    BankSenderModel? matchedSender;
+    for (final bank in enabledSenders) {
+      if (bank.isEnabled &&
+          senderUpper.contains(bank.senderCode.toUpperCase())) {
+        matchedSender = bank;
+        break;
+      }
+    }
+
+    final looksFinancial =
+        lower.contains('a/c') ||
+        lower.contains('acct') ||
+        lower.contains('card') ||
+        lower.contains('upi') ||
+        lower.contains('inr') ||
+        lower.contains('rs.');
+
+    if (matchedSender == null && !looksFinancial) {
+      return ParsedSmsOutcome(
+        log: SmsLogModel(
+          senderId: sms.sender,
+          body: sms.body,
+          receivedAt: sms.receivedAt,
+          status: AppConstants.smsStatusIgnored,
+          failureReason: 'Non-banking sender ID',
+          createdAt: now,
+        ),
+      );
+    }
+
+    if (matchedSender != null && !matchedSender.isEnabled) {
+      return ParsedSmsOutcome(
+        log: SmsLogModel(
+          senderId: sms.sender,
+          body: sms.body,
+          receivedAt: sms.receivedAt,
+          status: AppConstants.smsStatusIgnored,
+          failureReason: 'Sender disabled in detection settings',
+          createdAt: now,
+        ),
+      );
+    }
+
+    // 3. Extract balance first, then extract transaction amount excluding balance segment
+    final balMatch = _balanceRegex.firstMatch(sms.body);
+    final availableBalance = balMatch != null
+        ? double.tryParse(balMatch.group(1)!.replaceAll(',', ''))
+        : null;
+    final bodyWithoutBalance = balMatch != null
+        ? sms.body.replaceFirst(balMatch.group(0)!, ' ')
+        : sms.body;
+
+    final amountMatch = _amountRegex.firstMatch(bodyWithoutBalance);
+    if (amountMatch == null) {
+      // Balance-only alert without transaction amount should be ignored, not flagged
+      if (availableBalance != null) {
+        return ParsedSmsOutcome(
+          log: SmsLogModel(
+            senderId: sms.sender,
+            body: sms.body,
+            receivedAt: sms.receivedAt,
+            status: AppConstants.smsStatusIgnored,
+            failureReason: 'Balance notification without transaction',
+            createdAt: now,
+          ),
+          availableBalance: availableBalance,
+        );
+      }
+      return ParsedSmsOutcome(
+        log: SmsLogModel(
+          senderId: sms.sender,
+          body: sms.body,
+          receivedAt: sms.receivedAt,
+          status: AppConstants.smsStatusUnrecognized,
+          failureReason: 'No valid INR amount found in SMS',
+          createdAt: now,
+        ),
+      );
+    }
+
+    final rawNum = amountMatch.group(1)!.replaceAll(',', '');
+    final amount = double.tryParse(rawNum);
+    if (amount == null || amount <= 0) {
+      return ParsedSmsOutcome(
+        log: SmsLogModel(
+          senderId: sms.sender,
+          body: sms.body,
+          receivedAt: sms.receivedAt,
+          status: AppConstants.smsStatusUnrecognized,
+          failureReason: 'Invalid transaction amount',
+          createdAt: now,
+        ),
+      );
+    }
+
+    // 4. Determine transaction type using word-boundary checks
+    String? txType;
+    if (_anyWord(lower, _refundKeywords)) {
+      txType = detectRefunds
+          ? AppConstants.typeRefund
+          : AppConstants.typeIncome;
+    } else if (_anyWord(lower, _transferKeywords)) {
+      txType = detectTransfers
+          ? AppConstants.typeTransfer
+          : AppConstants.typeExpense;
+    } else if (_anyWord(lower, _debitKeywords)) {
+      txType = AppConstants.typeExpense;
+    } else if (_anyWord(lower, _creditKeywords)) {
+      txType = AppConstants.typeIncome;
+    }
+
+    if (txType == null) {
+      return ParsedSmsOutcome(
+        log: SmsLogModel(
+          senderId: sms.sender,
+          body: sms.body,
+          receivedAt: sms.receivedAt,
+          status: AppConstants.smsStatusUnrecognized,
+          parsedAmount: amount,
+          failureReason: 'Could not determine debit or credit direction',
+          createdAt: now,
+        ),
+      );
+    }
+
+    // 5. Extract merchant, account mask, payment method & reference
+    final merchant = _extractMerchant(
+      sms.body,
+      txType,
+      matchedSender?.bankName,
+    );
+    final accountMatch = _accountRegex.firstMatch(sms.body);
+    final bankShort = _shortBankName(matchedSender?.bankName ?? sms.sender);
+    final accountMask = accountMatch != null
+        ? '$bankShort ••${accountMatch.group(1)}'
+        : null;
+    final refMatch = _refRegex.firstMatch(sms.body);
+    final reference = refMatch?.group(1);
+    final paymentMethod = _detectPaymentMethod(lower);
+
+    final matchedCategory = _matchCategory(
+      merchant: merchant,
+      bodyLower: lower,
+      categories: categories,
+      merchantRules: merchantRules,
+    );
+
+    final smsHash = computeSmsHash(sms.sender, sms.body, sms.receivedAt);
+
+    final transaction = TransactionModel(
+      amount: amount,
+      type: txType,
+      categoryId: matchedCategory.id,
+      categoryName: matchedCategory.name,
+      merchant: merchant,
+      description:
+          'Auto-detected from ${matchedSender?.bankName ?? sms.sender}',
+      transactionDate: sms.receivedAt,
+      accountMask: accountMask,
+      bankName: matchedSender?.bankName,
+      paymentMethod: paymentMethod,
+      referenceNumber: reference,
+      detectionSource: AppConstants.sourceSms,
+      originalSms: sms.body,
+      smsSender: sms.sender,
+      smsHash: smsHash,
+      createdAt: now,
+      updatedAt: now,
+    );
+
+    return ParsedSmsOutcome(
+      log: SmsLogModel(
+        senderId: sms.sender,
+        body: sms.body,
+        receivedAt: sms.receivedAt,
+        status: AppConstants.smsStatusParsed,
+        parsedAmount: amount,
+        parsedMerchant: merchant,
+        createdAt: now,
+      ),
+      transaction: transaction,
+      availableBalance: availableBalance,
+    );
+  }
+
+  static String _extractMerchant(String body, String txType, String? bankName) {
+    final match = _merchantAfterPreposition.firstMatch(body);
+    if (match != null) {
+      final candidate = match.group(1)?.trim() ?? '';
+      if (candidate.isNotEmpty &&
+          !RegExp(
+            r'^(a/c|acct|account|card|xx|\d+)',
+            caseSensitive: false,
+          ).hasMatch(candidate)) {
+        if (candidate.contains('@')) {
+          return _titleCase(candidate.split('@').first.replaceAll('.', ' '));
+        }
+        return _titleCase(candidate);
+      }
+    }
+    final vpaMatch = _vpaRegex.firstMatch(body);
+    if (vpaMatch != null) {
+      return _titleCase(vpaMatch.group(1)!.replaceAll('.', ' '));
+    }
+    if (txType == AppConstants.typeIncome) {
+      return '${bankName ?? 'Bank'} Credit';
+    }
+    if (txType == AppConstants.typeTransfer) return 'Account Transfer';
+    if (txType == AppConstants.typeRefund) return 'Merchant Refund';
+    return '${bankName ?? 'Bank'} Purchase';
+  }
+
+  static String _shortBankName(String raw) {
+    final upper = raw.toUpperCase();
+    if (upper.contains('HDFC')) return 'HDFC';
+    if (upper.contains('ICICI')) return 'ICICI';
+    if (upper.contains('SBI') || upper.contains('STATE BANK')) return 'SBI';
+    if (upper.contains('AXIS')) return 'AXIS';
+    if (upper.contains('KOTAK')) return 'KOTAK';
+    if (upper.contains('INDUS')) return 'INDUS';
+    if (upper.contains('YES')) return 'YES';
+    if (upper.contains('PAYTM')) return 'PAYTM';
+    if (upper.contains('IDFC')) return 'IDFC';
+    return raw.length > 6 ? raw.substring(0, 6).toUpperCase() : upper;
+  }
+
+  static String _detectPaymentMethod(String lower) {
+    if (lower.contains('upi') || lower.contains('vpa')) return 'UPI';
+    if (lower.contains('credit card')) return 'Credit Card';
+    if (lower.contains('debit card') || lower.contains('atm')) {
+      return 'Debit Card';
+    }
+    if (lower.contains('neft') ||
+        lower.contains('imps') ||
+        lower.contains('rtgs') ||
+        lower.contains('netbanking')) {
+      return 'Net Banking';
+    }
+    if (lower.contains('card')) return 'Credit Card';
+    return 'UPI';
+  }
+
+  static CategoryModel _matchCategory({
+    required String merchant,
+    required String bodyLower,
+    required List<CategoryModel> categories,
+    Map<String, String> merchantRules = const {},
+  }) {
+    final normalizedMerchant = merchant.trim().toLowerCase();
+    final learnedCategory = merchantRules[normalizedMerchant];
+    if (learnedCategory != null && learnedCategory.isNotEmpty) {
+      for (final c in categories) {
+        if (c.name.toLowerCase() == learnedCategory.toLowerCase()) {
+          return c;
+        }
+      }
+    }
+
+    final combined = '$normalizedMerchant $bodyLower';
+
+    String targetName = 'Other';
+    if (_any(combined, [
+      'instamart',
+      'bigbasket',
+      'blinkit',
+      'zepto',
+      'dmart',
+      'grocery',
+      'supermarket',
+      'nature',
+    ])) {
+      targetName = 'Groceries';
+    } else if (_any(combined, [
+      'swiggy',
+      'zomato',
+      'coffee',
+      'cafe',
+      'restaurant',
+      'dining',
+      'starbucks',
+      'domino',
+      'pizza',
+      'toit',
+    ])) {
+      targetName = 'Food & Dining';
+    } else if (_any(combined, [
+      'amazon',
+      'flipkart',
+      'myntra',
+      'ajio',
+      'croma',
+      'mall',
+      'store',
+    ])) {
+      targetName = 'Shopping';
+    } else if (_any(combined, [
+      'uber',
+      'ola',
+      'rapido',
+      'metro',
+      'cab',
+      'auto',
+      'fastag',
+    ])) {
+      targetName = 'Transportation';
+    } else if (_any(combined, [
+      'hpcl',
+      'iocl',
+      'bpcl',
+      'indian oil',
+      'petrol',
+      'diesel',
+      'shell',
+      'fuel',
+    ])) {
+      targetName = 'Fuel';
+    } else if (_any(combined, [
+      'bescom',
+      'jio',
+      'airtel',
+      'vi ',
+      'electricity',
+      'broadband',
+      'gas',
+      'water',
+      'bill',
+      'tata power',
+    ])) {
+      targetName = 'Bills & Utilities';
+    } else if (_any(combined, [
+      'bookmyshow',
+      'netflix',
+      'spotify',
+      'prime',
+      'hotstar',
+      'pvr',
+      'inox',
+    ])) {
+      targetName = 'Entertainment';
+    } else if (_any(combined, [
+      'apollo',
+      'pharmacy',
+      'pharmeasy',
+      '1mg',
+      'hospital',
+      'clinic',
+      'medplus',
+    ])) {
+      targetName = 'Healthcare';
+    } else if (_any(combined, [
+      'udemy',
+      'coursera',
+      'school',
+      'college',
+      'tuition',
+      'byju',
+      'unacademy',
+    ])) {
+      targetName = 'Education';
+    } else if (_any(combined, [
+      'irctc',
+      'indigo',
+      'vistara',
+      'air india',
+      'makemytrip',
+      'goibibo',
+      'hotel',
+    ])) {
+      targetName = 'Travel';
+    } else if (_any(combined, [
+      'rent',
+      'housing',
+      'nobroker',
+      'society',
+      'maintenance',
+    ])) {
+      targetName = 'Housing';
+    } else if (_any(combined, [
+      'urban company',
+      'salon',
+      'nykaa',
+      'spa',
+      'grooming',
+    ])) {
+      targetName = 'Personal Care';
+    }
+
+    return categories.firstWhere(
+      (c) => c.name.toLowerCase() == targetName.toLowerCase(),
+      orElse: () => categories.last,
+    );
+  }
+
+  static bool _any(String text, List<String> keywords) =>
+      keywords.any(text.contains);
+
+  static bool _anyWord(String text, List<String> keywords) =>
+      keywords.any((kw) => _containsPhrase(text, kw));
+
+  static bool _containsPhrase(String text, String phrase) {
+    final escaped = RegExp.escape(phrase);
+    return RegExp('\\b$escaped\\b', caseSensitive: false).hasMatch(text);
+  }
+
+  static String _titleCase(String input) {
+    final words = input.split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
+    return words
+        .map(
+          (w) => w.length <= 2
+              ? w.toUpperCase()
+              : '${w[0].toUpperCase()}${w.substring(1).toLowerCase()}',
+        )
+        .join(' ');
+  }
+
+  /// Deterministic hash for SMS deduplication using second-level timestamp.
+  static String computeSmsHash(
+    String sender,
+    String body,
+    DateTime receivedAt,
+  ) {
+    final secondEpoch = receivedAt.millisecondsSinceEpoch ~/ 1000;
+    final payload =
+        '${sender.trim().toUpperCase()}|${body.trim()}|$secondEpoch';
+    var h1 = 0x811c9dc5;
+    var h2 = 0x9e3779b9;
+    for (final code in payload.codeUnits) {
+      h1 ^= code;
+      h1 = (h1 * 0x01000193) & 0xFFFFFFFF;
+      h2 = ((h2 << 5) + h2 + code) & 0xFFFFFFFF;
+    }
+    return 'sms_${h1.toRadixString(16)}_${h2.toRadixString(16)}';
+  }
+
+  /// Realistic sample inbox batch used when scanning on emulators/desktop
+  /// where no physical carrier SMS inbox exists.
+  static List<RawSmsMessage> sampleInboxBatch() {
+    final now = DateTime.now();
+    return [
+      RawSmsMessage(
+        id: 'sim_1',
+        sender: 'AD-HDFCBK',
+        body: 'INR 410.00 debited from HDFC Bank A/c XX4821 via UPI to Blinkit Grocery. Ref 4352001928.',
+        receivedAt: now.subtract(const Duration(minutes: 35)),
+      ),
+      RawSmsMessage(
+        id: 'sim_2',
+        sender: 'VM-ICICIB',
+        body: 'Rs 1,240.00 debited from ICICI A/c XX9034 to Shell Fuel Station via UPI Ref 4351994411.',
+        receivedAt: now.subtract(const Duration(hours: 3)),
+      ),
+      RawSmsMessage(
+        id: 'sim_3',
+        sender: 'AD-HDFCBK',
+        body: '918204 is your OTP for UPI transaction on HDFC Bank. Do not share with anyone.',
+        receivedAt: now.subtract(const Duration(hours: 5)),
+      ),
+    ];
+  }
+}

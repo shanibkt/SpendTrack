@@ -1,0 +1,464 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:paisa_flow/data/models/budget/budget_model.dart';
+import 'package:paisa_flow/data/models/category/category_model.dart';
+import 'package:paisa_flow/data/models/insights/insights_summary_model.dart';
+import 'package:paisa_flow/data/models/transaction/transaction_model.dart';
+import 'package:paisa_flow/service/local_service/app_database.dart';
+import 'package:paisa_flow/service/local_service/budget/budget_local_service.dart';
+import 'package:paisa_flow/service/local_service/category/category_local_service.dart';
+import 'package:paisa_flow/service/local_service/dashboard/dashboard_local_service.dart';
+import 'package:paisa_flow/service/local_service/insights/insights_local_service.dart';
+import 'package:paisa_flow/service/local_service/local_exception.dart';
+import 'package:paisa_flow/service/local_service/settings/backup_local_service.dart';
+import 'package:paisa_flow/service/local_service/sms/sms_parser_engine.dart';
+import 'package:paisa_flow/service/local_service/sms_tracking/sms_tracking_local_service.dart';
+import 'package:paisa_flow/service/local_service/transaction/transaction_local_service.dart';
+import 'package:paisa_flow/util/app_constants.dart';
+import 'package:paisa_flow/util/app_db_constants.dart';
+import 'package:paisa_flow/util/app_sp.dart';
+import 'package:paisa_flow/util/common_methods.dart';
+import 'package:paisa_flow/util/money_math.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+void main() {
+  sqfliteFfiInit();
+  databaseFactory = databaseFactoryFfi;
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    await AppSp.init();
+    await AppDatabase().closeDatabase();
+    AppDatabase().configureTestPath(inMemoryDatabasePath);
+    await AppDatabase().database;
+  });
+
+  tearDown(() async {
+    await AppDatabase().closeDatabase();
+  });
+
+  test(
+    'clean first-run seeds 13 categories and 0 dummy transactions',
+    () async {
+      final catService = CategoryLocalService();
+      final categories = await catService.fetchCategories();
+      expect(categories.length, 13);
+
+      final txService = TransactionLocalService();
+      final bundle = await txService.fetchTransactions();
+      expect(bundle.transactions, isEmpty);
+
+      final dashboard = await DashboardLocalService().fetchDashboardSummary(
+        monthKey: CommonMethods.currentMonthKey(),
+      );
+      expect(dashboard.availableBalance, isNull);
+      expect(dashboard.monthlyExpense, 0);
+    },
+  );
+
+  test(
+    'live incoming SMS updates transactions and real account balance',
+    () async {
+      final smsService = SmsTrackingLocalService();
+      final saved = await smsService.processIncomingSms(
+        RawSmsMessage(
+          id: 'live_1',
+          sender: 'AD-HDFCBK',
+          body: 'INR 640.00 debited from HDFC Bank A/c XX4821 via UPI to Zomato. Ref 4350912841. Avl Bal: INR 95,210.00.',
+          receivedAt: DateTime.now(),
+        ),
+      );
+
+      expect(saved, isNotNull);
+      expect(saved!.amount, 640.0);
+
+      final dashboard = await DashboardLocalService().fetchDashboardSummary(
+        monthKey: CommonMethods.currentMonthKey(),
+      );
+      expect(dashboard.availableBalance, 95210.0);
+      expect(dashboard.monthlyExpense, 640.0);
+    },
+  );
+
+  test(
+    'supports CRUD transactions, search, and learned merchant rules',
+    () async {
+      final txService = TransactionLocalService();
+      final now = DateTime.now();
+      final id = await txService.insertTransaction(
+        TransactionModel(
+          amount: 499,
+          type: AppConstants.typeExpense,
+          categoryName: 'Food & Dining',
+          merchant: 'Third Wave Roasters',
+          transactionDate: now,
+          paymentMethod: 'UPI',
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      expect(id, greaterThan(0));
+
+      final fetched = await txService.fetchTransactionById(id);
+      await txService.updateTransaction(
+        fetched!.copyWith(categoryName: 'Personal Care'),
+      );
+
+      // Next SMS from same merchant inherits learned rule
+      final smsService = SmsTrackingLocalService();
+      final nextTx = await smsService.processIncomingSms(
+        RawSmsMessage(
+          id: 'live_2',
+          sender: 'AD-HDFCBK',
+          body: 'INR 310.00 debited from HDFC Bank A/c XX4821 via UPI to Third Wave Roasters. Ref 4350919999.',
+          receivedAt: now,
+        ),
+      );
+      expect(nextTx?.categoryName, 'Personal Care');
+
+      await txService.deleteTransaction(id);
+      expect(await txService.fetchTransactionById(id), isNull);
+    },
+  );
+
+  test(
+    'computes budgets, dashboard summary, and insights when demo seeded',
+    () async {
+      await AppDatabase().resetAllUserData(reseedSampleData: true);
+
+      final monthKey = CommonMethods.currentMonthKey();
+      final budgetService = BudgetLocalService();
+      await budgetService.saveBudget(
+        BudgetModel(
+          categoryName: 'Healthcare',
+          limitAmount: 3000,
+          monthKey: monthKey,
+          createdAt: DateTime.now(),
+        ),
+      );
+
+      final budgetOverview = await budgetService.fetchMonthlyBudgetOverview(
+        monthKey: monthKey,
+      );
+      expect(
+        budgetOverview.items.any((b) => b.budget.categoryName == 'Healthcare'),
+        isTrue,
+      );
+
+      final insights = await InsightsLocalService().fetchInsights(
+        period: InsightsPeriod.monthly,
+      );
+      expect(insights.topMerchants, isNotEmpty);
+      expect(insights.highestSpendingDays, isNotEmpty);
+    },
+  );
+
+  test('restores JSON backup payload atomically', () async {
+    final backupService = BackupLocalService();
+    final now = DateTime.now().toIso8601String();
+    final payload = jsonEncode({
+      'app': 'PaisaFlow',
+      'schemaVersion': 2,
+      'exportedAt': now,
+      'transactions': [
+        {
+          'amount': 950.0,
+          'type': 'expense',
+          'category_name': 'Groceries',
+          'merchant': 'Backup Test Store',
+          'transaction_date': now,
+          'payment_method': 'UPI',
+          'detection_source': 'manual',
+          'is_reported': 0,
+          'created_at': now,
+          'updated_at': now,
+        },
+      ],
+    });
+
+    final count = await backupService.restoreBackupFromJson(payload);
+    expect(count, 1);
+
+    final bundle = await TransactionLocalService().fetchTransactions();
+    expect(bundle.transactions.length, 1);
+    expect(bundle.transactions.first.merchant, 'Backup Test Store');
+  });
+
+  test('BUG-03 & BUG-07: duplicate detection across hour boundary, two legit same-hour txns, and monotonic balance', () async {
+    final smsService = SmsTrackingLocalService();
+    final baseTime = DateTime(2026, 12, 18, 10, 59, 59);
+
+    // Legit payment 1 (no ref)
+    final p1 = await smsService.processIncomingSms(
+      RawSmsMessage(
+        id: 't1',
+        sender: 'AD-HDFCBK',
+        body: 'INR 20.00 debited from HDFC A/c XX4821 at Chai Point. Avl Bal INR 10,000.00.',
+        receivedAt: baseTime,
+      ),
+    );
+    expect(p1, isNotNull);
+
+    // Duplicate of p1 arriving 5 seconds later across hour boundary (11:00:04)
+    final dupAcrossHour = await smsService.processIncomingSms(
+      RawSmsMessage(
+        id: 't1_dup',
+        sender: 'AD-HDFCBK',
+        body: 'INR 20.00 debited from HDFC A/c XX4821 at Chai Point. Avl Bal INR 10,000.00.',
+        receivedAt: baseTime.add(const Duration(seconds: 5)),
+      ),
+    );
+    expect(dupAcrossHour, isNull);
+
+    // Legitimate second coffee 5 minutes later (same hour 11, identical body, no ref)
+    final p2 = await smsService.processIncomingSms(
+      RawSmsMessage(
+        id: 't2',
+        sender: 'AD-HDFCBK',
+        body: 'INR 20.00 debited from HDFC A/c XX4821 at Chai Point. Avl Bal INR 9,980.00.',
+        receivedAt: baseTime.add(const Duration(minutes: 5)),
+      ),
+    );
+    expect(p2, isNotNull);
+
+    // Older historical SMS should NOT overwrite newer ₹9,980.00 balance
+    final older = await smsService.processIncomingSms(
+      RawSmsMessage(
+        id: 't0',
+        sender: 'AD-HDFCBK',
+        body: 'INR 100.00 debited from HDFC A/c XX4821 at Metro. Ref 99001122. Avl Bal INR 50,000.00.',
+        receivedAt: baseTime.subtract(const Duration(days: 1)),
+      ),
+    );
+    expect(older, isNotNull);
+
+    final dash = await DashboardLocalService().fetchDashboardSummary(
+      monthKey: '2026-12',
+    );
+    expect(dash.availableBalance, 9980.0);
+  });
+
+  test('BUG-04 & BUG-05: refunds offset net expense/budgets/categories without inflating income & MoneyMath paise precision', () async {
+    expect(MoneyMath.add(0.1, 0.2), 0.3);
+    expect(MoneyMath.subtract(999.99, 999.98), 0.01);
+
+    final txService = TransactionLocalService();
+    final now = DateTime.now();
+    final monthKey = CommonMethods.currentMonthKey(now);
+
+    await txService.insertTransaction(
+      TransactionModel(
+        amount: 50000,
+        type: AppConstants.typeIncome,
+        categoryName: 'Other',
+        merchant: 'Employer Salary',
+        transactionDate: now,
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    await txService.insertTransaction(
+      TransactionModel(
+        amount: 3499,
+        type: AppConstants.typeExpense,
+        categoryName: 'Shopping',
+        merchant: 'Amazon India',
+        transactionDate: now,
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    await txService.insertTransaction(
+      TransactionModel(
+        amount: 1299,
+        type: AppConstants.typeRefund,
+        categoryName: 'Shopping',
+        merchant: 'Amazon Refund',
+        transactionDate: now,
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    await txService.insertTransaction(
+      TransactionModel(
+        amount: 10000,
+        type: AppConstants.typeTransfer,
+        categoryName: 'Other',
+        merchant: 'Self Transfer',
+        transactionDate: now,
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+
+    final dash = await DashboardLocalService().fetchDashboardSummary(
+      monthKey: monthKey,
+    );
+    expect(dash.monthlyIncome, 50000);
+    expect(dash.monthlyExpense, 2200);
+    expect(dash.monthlySavings, 47800);
+
+    final budgetService = BudgetLocalService();
+    await budgetService.saveBudget(
+      BudgetModel(
+        categoryName: 'Shopping',
+        limitAmount: 5000,
+        monthKey: monthKey,
+        createdAt: now,
+      ),
+    );
+    final budgetOverview = await budgetService.fetchMonthlyBudgetOverview(
+      monthKey: monthKey,
+    );
+    expect(budgetOverview.items.first.spentAmount, 2200);
+  });
+
+  test('BUG-06 & BUG-08: invalid backup rejected atomically and category rename cascades to merchant_rules', () async {
+    final backupService = BackupLocalService();
+    final txService = TransactionLocalService();
+    final catService = CategoryLocalService();
+    final now = DateTime.now();
+
+    final customCatId = await catService.createCategory(
+      CategoryModel(
+        name: 'Coffee Club',
+        iconKey: 'food',
+        colorHex: '#F59E0B',
+        isDefault: false,
+        createdAt: now,
+      ),
+    );
+
+    final txId = await txService.insertTransaction(
+      TransactionModel(
+        amount: 250,
+        type: AppConstants.typeExpense,
+        categoryId: customCatId,
+        categoryName: 'Coffee Club',
+        merchant: 'Araku Coffee',
+        transactionDate: now,
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    final savedTx = await txService.fetchTransactionById(txId);
+    await txService.updateTransaction(savedTx!);
+
+    await catService.updateCategory(
+      updated: CategoryModel(
+        id: customCatId,
+        name: 'Specialty Coffee',
+        iconKey: 'food',
+        colorHex: '#F59E0B',
+        isDefault: false,
+        createdAt: now,
+      ),
+      previousName: 'Coffee Club',
+    );
+
+    final smsTx = await SmsTrackingLocalService().processIncomingSms(
+      RawSmsMessage(
+        id: 'rule_cascade',
+        sender: 'AD-HDFCBK',
+        body:
+            'INR 320.00 debited from HDFC A/c XX4821 via UPI to Araku Coffee.',
+        receivedAt: now,
+      ),
+    );
+    expect(smsTx?.categoryName, 'Specialty Coffee');
+
+    // Corrupt backup must throw LocalException without wiping existing records
+    await expectLater(
+      () => backupService.restoreBackupFromJson(
+        jsonEncode({
+          'app': 'PaisaFlow',
+          'transactions': [
+            {'amount': -50, 'merchant': '', 'transaction_date': 'bad-date'},
+          ],
+        }),
+      ),
+      throwsA(isA<LocalException>()),
+    );
+    final stillIntact = await txService.fetchTransactions();
+    expect(stillIntact.transactions.length, 2);
+  });
+
+  test('v1 -> v2 database migration preserves existing transactions safely', () async {
+    await AppDatabase().closeDatabase();
+    final tempDir = await Directory.systemTemp.createTemp('pf_mig_test');
+    final dbFile = '${tempDir.path}/mig.db';
+
+    // Create v1 schema manually without v2 tables
+    final v1 = await openDatabase(
+      dbFile,
+      version: 1,
+      onCreate: (db, _) async {
+        await db.execute('''
+          CREATE TABLE ${AppDbConstants.tableCategories} (
+            ${AppDbConstants.colId} INTEGER PRIMARY KEY AUTOINCREMENT,
+            ${AppDbConstants.colName} TEXT NOT NULL UNIQUE,
+            ${AppDbConstants.colIconCode} TEXT NOT NULL,
+            ${AppDbConstants.colColorHex} TEXT NOT NULL,
+            ${AppDbConstants.colIsDefault} INTEGER NOT NULL DEFAULT 0,
+            ${AppDbConstants.colSortOrder} INTEGER NOT NULL DEFAULT 0,
+            ${AppDbConstants.colCreatedAt} TEXT NOT NULL
+          )
+        ''');
+        await db.execute('''
+          CREATE TABLE ${AppDbConstants.tableTransactions} (
+            ${AppDbConstants.colId} INTEGER PRIMARY KEY AUTOINCREMENT,
+            ${AppDbConstants.colAmount} REAL NOT NULL,
+            ${AppDbConstants.colType} TEXT NOT NULL,
+            ${AppDbConstants.colCategoryId} INTEGER,
+            ${AppDbConstants.colCategoryName} TEXT NOT NULL,
+            ${AppDbConstants.colMerchant} TEXT NOT NULL,
+            ${AppDbConstants.colDescription} TEXT,
+            ${AppDbConstants.colTransactionDate} TEXT NOT NULL,
+            ${AppDbConstants.colAccountMask} TEXT,
+            ${AppDbConstants.colBankName} TEXT,
+            ${AppDbConstants.colPaymentMethod} TEXT NOT NULL DEFAULT 'UPI',
+            ${AppDbConstants.colReferenceNumber} TEXT,
+            ${AppDbConstants.colDetectionSource} TEXT NOT NULL DEFAULT 'manual',
+            ${AppDbConstants.colOriginalSms} TEXT,
+            ${AppDbConstants.colSmsSender} TEXT,
+            ${AppDbConstants.colSmsHash} TEXT UNIQUE,
+            ${AppDbConstants.colNotes} TEXT,
+            ${AppDbConstants.colIsReported} INTEGER NOT NULL DEFAULT 0,
+            ${AppDbConstants.colCreatedAt} TEXT NOT NULL,
+            ${AppDbConstants.colUpdatedAt} TEXT NOT NULL
+          )
+        ''');
+        final now = DateTime.now().toIso8601String();
+        await db.insert(AppDbConstants.tableTransactions, {
+          AppDbConstants.colAmount: 199.0,
+          AppDbConstants.colType: AppConstants.typeExpense,
+          AppDbConstants.colCategoryName: 'Other',
+          AppDbConstants.colMerchant: 'Legacy v1 Merchant',
+          AppDbConstants.colTransactionDate: now,
+          AppDbConstants.colCreatedAt: now,
+          AppDbConstants.colUpdatedAt: now,
+        });
+      },
+    );
+    await v1.close();
+
+    // Open via AppDatabase (v2) and verify data + v2 tables
+    AppDatabase().configureTestPath(dbFile);
+    final upgradedDb = await AppDatabase().database;
+    final rows = await upgradedDb.query(AppDbConstants.tableTransactions);
+    expect(rows.length, 1);
+    expect(rows.first[AppDbConstants.colMerchant], 'Legacy v1 Merchant');
+
+    final tables = await upgradedDb.rawQuery(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('${AppDbConstants.tableAccounts}', '${AppDbConstants.tableMerchantRules}')",
+    );
+    expect(tables.length, 2);
+
+    await AppDatabase().closeDatabase();
+    AppDatabase().configureTestPath(inMemoryDatabasePath);
+    await tempDir.delete(recursive: true);
+  });
+}

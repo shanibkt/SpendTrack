@@ -1,0 +1,81 @@
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:paisa_flow/main.dart';
+import 'package:paisa_flow/service/local_service/app_database.dart';
+import 'package:paisa_flow/util/app_sp.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+Future<void> _pumpUntilFound(WidgetTester tester, Finder finder) async {
+  for (int i = 0; i < 30; i++) {
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pump(const Duration(milliseconds: 100));
+    if (finder.evaluate().isNotEmpty) return;
+  }
+}
+
+void main() {
+  sqfliteFfiInit();
+  databaseFactory = databaseFactoryFfi;
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({'onboarding_done': true});
+    await AppSp.init();
+    await AppDatabase().closeDatabase();
+    AppDatabase().configureTestPath(inMemoryDatabasePath);
+    await AppDatabase().database;
+  });
+
+  tearDown(() async {
+    await AppDatabase().closeDatabase();
+  });
+
+  testWidgets('renders Home Dashboard and switches bottom navigation tabs', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(393, 852);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(const PaisaFlowApp(showOnboarding: false));
+    await _pumpUntilFound(tester, find.text('Good morning!'));
+
+    expect(find.text('Good morning!'), findsOneWidget);
+    expect(find.text('Add Expense'), findsOneWidget);
+    expect(find.text('Transactions'), findsOneWidget);
+
+    await tester.tap(find.text('Budgets'));
+    await _pumpUntilFound(tester, find.text('No budget created'));
+    expect(find.text('No budget created'), findsOneWidget);
+
+    await tester.tap(find.text('Insights'));
+    await _pumpUntilFound(tester, find.text('Insights & Analytics'));
+    expect(find.text('Insights & Analytics'), findsOneWidget);
+
+    await tester.tap(find.text('Settings'));
+    await _pumpUntilFound(tester, find.text('Local-Only Data Processing'));
+    expect(find.text('Local-Only Data Processing'), findsOneWidget);
+  });
+
+  testWidgets('renders Onboarding welcome slide when onboarding not done', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(393, 852);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(const PaisaFlowApp(showOnboarding: true));
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(find.text('Your money. Your control.'), findsOneWidget);
+    expect(find.text('Get Started'), findsOneWidget);
+  });
+}
