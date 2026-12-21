@@ -1,6 +1,9 @@
 package com.spendtrack.app
 
 import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
@@ -10,6 +13,8 @@ import android.provider.Settings
 import android.provider.Telephony
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -48,12 +53,21 @@ class MainActivity : FlutterActivity() {
                             result.error("IN_PROGRESS", "Permission request already active", null)
                         } else {
                             pendingPermissionResult = result
-                            ActivityCompat.requestPermissions(
-                                this,
+                            val permissionsToRequest = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                arrayOf(
+                                    Manifest.permission.READ_SMS,
+                                    Manifest.permission.RECEIVE_SMS,
+                                    Manifest.permission.POST_NOTIFICATIONS
+                                )
+                            } else {
                                 arrayOf(
                                     Manifest.permission.READ_SMS,
                                     Manifest.permission.RECEIVE_SMS
-                                ),
+                                )
+                            }
+                            ActivityCompat.requestPermissions(
+                                this,
+                                permissionsToRequest,
                                 SMS_PERMISSION_REQUEST_CODE
                             )
                         }
@@ -87,6 +101,13 @@ class MainActivity : FlutterActivity() {
                                 result.success(messages)
                             }
                         }
+                    }
+
+                    "showTransactionNotification" -> {
+                        val title = call.argument<String>("title") ?: "SpendTrack"
+                        val message = call.argument<String>("message") ?: "New transaction detected"
+                        showAndroidNotification(title, message)
+                        result.success(null)
                     }
 
                     else -> result.notImplemented()
@@ -231,5 +252,43 @@ class MainActivity : FlutterActivity() {
             return emptyList()
         }
         return list
+    }
+
+    private fun showAndroidNotification(title: String, message: String) {
+        val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val channelId = "transaction_alerts"
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                channelId,
+                "Transaction Alerts",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "Notifications for auto-detected bank SMS transactions"
+            }
+            notificationManager.createNotificationChannel(channel)
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                return
+            }
+        }
+
+        val builder = NotificationCompat.Builder(this, channelId)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(title)
+            .setContentText(message)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+
+        try {
+            NotificationManagerCompat.from(this).notify(System.currentTimeMillis().toInt(), builder.build())
+        } catch (_: SecurityException) {
+        }
     }
 }

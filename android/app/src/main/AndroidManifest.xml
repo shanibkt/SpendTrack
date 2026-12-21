@@ -3,6 +3,7 @@
     <!-- Offline-only financial SMS parsing: no INTERNET permission requested -->
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:label="SpendTrack"
