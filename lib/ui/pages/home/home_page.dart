@@ -125,16 +125,19 @@ class _HomePageState extends State<HomePage> {
 
             final summary = state.summary;
             final catByName = {for (final c in state.categories) c.name: c};
+            final isLoading = state.isLoading;
 
             return RefreshIndicator(
               color: AppColor.electricEmerald,
               onRefresh: () async => _loadDashboard(),
-              child: ListView(
-                physics: const AlwaysScrollableScrollPhysics(
-                  parent: BouncingScrollPhysics(),
-                ),
-                padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 100.h),
+              child: Stack(
                 children: [
+                  ListView(
+                    physics: const AlwaysScrollableScrollPhysics(
+                      parent: BouncingScrollPhysics(),
+                    ),
+                    padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 100.h),
+                    children: [
                   // Header
                   _HomeHeader(
                     initials: initials,
@@ -258,6 +261,19 @@ class _HomePageState extends State<HomePage> {
                         ),
                       );
                     }),
+                ],
+              ),
+                  if (isLoading)
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: LinearProgressIndicator(
+                        backgroundColor: Colors.transparent,
+                        color: AppColor.electricEmerald,
+                        minHeight: 2.h,
+                      ),
+                    ),
                 ],
               ),
             );

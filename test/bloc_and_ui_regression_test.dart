@@ -6,6 +6,7 @@ import 'package:spend_track/service/local_service/app_database.dart';
 import 'package:spend_track/ui/pages/add_expense/bloc/add_expense_bloc.dart';
 import 'package:spend_track/ui/pages/budgets/bloc/budgets_bloc.dart';
 import 'package:spend_track/ui/pages/categories/bloc/categories_bloc.dart';
+import 'package:spend_track/ui/pages/home/bloc/home_bloc.dart';
 import 'package:spend_track/ui/pages/transactions/bloc/transactions_bloc.dart';
 import 'package:spend_track/util/app_constants.dart';
 import 'package:spend_track/util/app_sp.dart';
@@ -113,4 +114,27 @@ void main() {
     await expectLater(budBloc.stream, emits(isA<BudgetsActionSuccess>()));
     await budBloc.close();
   });
+
+  test(
+    'HomeBloc emits HomeLoaded with isLoading instead of full HomeLoading on month change',
+    () async {
+      final homeBloc = HomeBloc();
+      final currentMonth = CommonMethods.currentMonthKey();
+
+      homeBloc.add(FetchHomeDashboard(monthKey: currentMonth));
+      await expectLater(homeBloc.stream, emitsThrough(isA<HomeLoaded>()));
+
+      final prevMonth = CommonMethods.previousMonthKey(currentMonth);
+      homeBloc.add(FetchHomeDashboard(monthKey: prevMonth));
+
+      await expectLater(
+        homeBloc.stream,
+        emitsInOrder([
+          isA<HomeLoaded>().having((s) => s.isLoading, 'isLoading', true),
+          isA<HomeLoaded>().having((s) => s.isLoading, 'isLoading', false),
+        ]),
+      );
+      await homeBloc.close();
+    },
+  );
 }

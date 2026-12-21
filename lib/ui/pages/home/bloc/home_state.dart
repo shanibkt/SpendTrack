@@ -14,11 +14,16 @@ class HomeLoading extends HomeState {}
 class HomeLoaded extends HomeState {
   final DashboardSummaryModel summary;
   final List<CategoryModel> categories;
+  final bool isLoading;
 
-  const HomeLoaded({required this.summary, required this.categories});
+  const HomeLoaded({
+    required this.summary,
+    required this.categories,
+    this.isLoading = false,
+  });
 
   @override
-  List<Object?> get props => [summary, categories];
+  List<Object?> get props => [summary, categories, isLoading];
 }
 
 class HomeError extends HomeState {
