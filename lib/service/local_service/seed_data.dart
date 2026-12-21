@@ -164,6 +164,26 @@ class SeedData {
       bankName: 'IDFC FIRST Bank',
       createdAt: now,
     ),
+    BankSenderModel(
+      senderCode: 'CANBNK',
+      bankName: 'Canara Bank',
+      createdAt: now,
+    ),
+    BankSenderModel(
+      senderCode: 'BOFTXT',
+      bankName: 'Bank of Baroda',
+      createdAt: now,
+    ),
+    BankSenderModel(
+      senderCode: 'PNBSMS',
+      bankName: 'Punjab National Bank',
+      createdAt: now,
+    ),
+    BankSenderModel(
+      senderCode: 'UNIONB',
+      bankName: 'Union Bank of India',
+      createdAt: now,
+    ),
   ];
 
   static Future<Map<String, int>> seedDefaultCategoriesAndSenders(

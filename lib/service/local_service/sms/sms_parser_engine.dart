@@ -47,17 +47,17 @@ class SmsParserEngine {
   );
 
   static final RegExp _accountRegex = RegExp(
-    r'(?:A/c|Ac|Acct|Account|Card)\s*(?:no\.?|ending|with)?\s*(?:XX|xx|\*+|x+)?(\d{4})',
+    r'(?:A/c|Ac|Acct|Account|Card)\s*(?:no\.?|ending|with)?\s*(?:XX|xx|\*+|x+)?(\d{3,4})',
     caseSensitive: false,
   );
 
   static final RegExp _refRegex = RegExp(
-    r'(?:Ref(?:\s*No\.?)?|UTR|IMPS|UPI\s*Ref|Txn\s*Id)[:\s#-]*([A-Z0-9]{6,20})',
+    r'(?:Ref(?:\s*No\.?)?|UTR|IMPS|UPI(?:\s*Ref)?|Txn\s*Id)[:\s#-]*([A-Z0-9]{6,20})',
     caseSensitive: false,
   );
 
   static final RegExp _merchantAfterPreposition = RegExp(
-    r'(?:to|at|towards|for|via\s+UPI\s+to|from)\s+([A-Za-z0-9&\.\-\s@]{2,38}?)(?=\s*(?:\.(?:\s|$)|,|on\s+|via\s+|Ref|UPI|UTR|Avl|Bal|Info|\n|$))',
+    r'(?:to|at|towards|for|via\s+UPI\s+to|from)\s+([A-Za-z0-9&\.\-\s@]{2,38}?)(?=\s*(?:;|\.(?:\s|$)|,|on\s+|via\s+|Ref|UPI|UTR|Avl|Bal|Info|\n|$))',
     caseSensitive: false,
     dotAll: true,
   );
@@ -116,6 +116,8 @@ class SmsParserEngine {
 
   static final List<String> _creditKeywords = [
     'credited',
+    'credit',
+    'cr',
     'received',
     'deposited',
     'salary',
@@ -124,6 +126,8 @@ class SmsParserEngine {
 
   static final List<String> _debitKeywords = [
     'debited',
+    'debit',
+    'dr',
     'spent',
     'paid',
     'deducted',
@@ -424,6 +428,10 @@ class SmsParserEngine {
     if (upper.contains('YES')) return 'YES';
     if (upper.contains('PAYTM')) return 'PAYTM';
     if (upper.contains('IDFC')) return 'IDFC';
+    if (upper.contains('CANARA') || upper.contains('CANBNK')) return 'CANARA';
+    if (upper.contains('BARODA') || upper.contains('BOB')) return 'BOB';
+    if (upper.contains('PUNJAB') || upper.contains('PNB')) return 'PNB';
+    if (upper.contains('UNION')) return 'UNION';
     return raw.length > 6 ? raw.substring(0, 6).toUpperCase() : upper;
   }
 

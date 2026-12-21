@@ -241,5 +241,30 @@ void main() {
       expect(zeroAmount.transaction, isNull);
       expect(zeroAmount.log.status, AppConstants.smsStatusUnrecognized);
     });
+
+    test('parses Canara Bank "Dr." SMS with merchant Flipkart Pay, UPI ref, and balance', () {
+      final outcome = SmsParserEngine.parse(
+        sms: RawSmsMessage(
+          id: 'cb1',
+          sender: 'AD-CANBNK-S',
+          body: 'Dear Customer, Acct XXX931 Dr. INR 509.00 on 21/12/26 to Flipkart Pay; UPI: 635576315399; Bal INR 851.82.Not you?SMS BLOCKUPI to 9901771222-CanaraBank',
+          receivedAt: now,
+        ),
+        enabledSenders: senders,
+        categories: categories,
+      );
+
+      expect(outcome.log.status, AppConstants.smsStatusParsed);
+      expect(outcome.transaction, isNotNull);
+      final tx = outcome.transaction!;
+      expect(tx.amount, 509.0);
+      expect(tx.type, AppConstants.typeExpense);
+      expect(tx.merchant, 'Flipkart Pay');
+      expect(tx.categoryName, 'Shopping');
+      expect(tx.accountMask, 'CANARA ••931');
+      expect(tx.referenceNumber, '635576315399');
+      expect(tx.paymentMethod, 'UPI');
+      expect(outcome.availableBalance, 851.82);
+    });
   });
 }
