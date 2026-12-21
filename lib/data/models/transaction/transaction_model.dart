@@ -21,7 +21,6 @@ class TransactionModel extends Equatable {
   final String? smsSender;
   final String? smsHash;
   final String? notes;
-  final bool isReported;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -43,7 +42,6 @@ class TransactionModel extends Equatable {
     this.smsSender,
     this.smsHash,
     this.notes,
-    this.isReported = false,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -76,7 +74,6 @@ class TransactionModel extends Equatable {
         smsSender: map[AppDbConstants.colSmsSender] as String?,
         smsHash: map[AppDbConstants.colSmsHash] as String?,
         notes: map[AppDbConstants.colNotes] as String?,
-        isReported: (map[AppDbConstants.colIsReported] as int? ?? 0) == 1,
         createdAt: DateTime.parse(map[AppDbConstants.colCreatedAt] as String),
         updatedAt: DateTime.parse(map[AppDbConstants.colUpdatedAt] as String),
       );
@@ -99,7 +96,6 @@ class TransactionModel extends Equatable {
     AppDbConstants.colSmsSender: smsSender,
     AppDbConstants.colSmsHash: smsHash,
     AppDbConstants.colNotes: notes,
-    AppDbConstants.colIsReported: isReported ? 1 : 0,
     AppDbConstants.colCreatedAt: createdAt.toIso8601String(),
     AppDbConstants.colUpdatedAt: updatedAt.toIso8601String(),
   };
@@ -122,7 +118,6 @@ class TransactionModel extends Equatable {
     String? smsSender,
     String? smsHash,
     String? notes,
-    bool? isReported,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -144,7 +139,6 @@ class TransactionModel extends Equatable {
       smsSender: smsSender ?? this.smsSender,
       smsHash: smsHash ?? this.smsHash,
       notes: notes ?? this.notes,
-      isReported: isReported ?? this.isReported,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -169,7 +163,6 @@ class TransactionModel extends Equatable {
     smsSender,
     smsHash,
     notes,
-    isReported,
     createdAt,
     updatedAt,
   ];

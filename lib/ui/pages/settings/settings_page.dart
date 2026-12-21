@@ -126,62 +126,66 @@ class _SettingsPageState extends State<SettingsPage> {
       padding: EdgeInsets.fromLTRB(16.w, 4.h, 16.w, 90.h),
       children: [
         // Profile Banner
-        Container(
-          padding: EdgeInsets.all(16.w),
-          decoration: BoxDecoration(
-            color: AppColor.surface(context),
-            borderRadius: BorderRadius.circular(20.r),
-            border: Border.all(color: AppColor.divider(context)),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 48.w,
-                height: 48.w,
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [AppColor.midnightNavy, AppColor.premiumBlue],
+        InkWell(
+          onTap: () => _editNameDialog(data.userName),
+          borderRadius: BorderRadius.circular(20.r),
+          child: Container(
+            padding: EdgeInsets.all(16.w),
+            decoration: BoxDecoration(
+              color: AppColor.surface(context),
+              borderRadius: BorderRadius.circular(20.r),
+              border: Border.all(color: AppColor.divider(context)),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 48.w,
+                  height: 48.w,
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [AppColor.midnightNavy, AppColor.premiumBlue],
+                    ),
+                    borderRadius: BorderRadius.circular(15.r),
                   ),
-                  borderRadius: BorderRadius.circular(15.r),
-                ),
-                child: Center(
-                  child: appTextView(
-                    CommonMethods.getInitials(data.userName),
-                    fontSize: 16.sp,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-              SizedBox(width: 12.w),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    appTextView(
-                      data.userName,
+                  child: Center(
+                    child: appTextView(
+                      CommonMethods.getInitials(data.userName),
                       fontSize: 16.sp,
                       fontWeight: FontWeight.w700,
-                      color: AppColor.primaryText(context),
+                      color: Colors.white,
                     ),
-                    SizedBox(height: 2.h),
-                    appTextView(
-                      '${data.totalTransactions} txns • ${data.totalCategories} categories • ${data.totalBudgets} budgets',
-                      fontSize: 11.5.sp,
-                      color: AppColor.secondaryText(context),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-              appButton(
-                onPressed: () => _editNameDialog(data.userName),
-                label: 'Edit',
-                variant: AppButtonVariant.secondary,
-                height: 34.h,
-                padding: EdgeInsets.symmetric(horizontal: 12.w),
-                fontSize: 12.sp,
-              ),
-            ],
+                SizedBox(width: 12.w),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      appTextView(
+                        data.userName,
+                        fontSize: 16.sp,
+                        fontWeight: FontWeight.w700,
+                        color: AppColor.primaryText(context),
+                      ),
+                      SizedBox(height: 2.h),
+                      appTextView(
+                        '${data.totalTransactions} txns • ${data.totalCategories} categories • ${data.totalBudgets} budgets',
+                        fontSize: 11.5.sp,
+                        color: AppColor.secondaryText(context),
+                      ),
+                    ],
+                  ),
+                ),
+                appButton(
+                  onPressed: () => _editNameDialog(data.userName),
+                  label: 'Edit',
+                  variant: AppButtonVariant.secondary,
+                  height: 34.h,
+                  padding: EdgeInsets.symmetric(horizontal: 12.w),
+                  fontSize: 12.sp,
+                ),
+              ],
+            ),
           ),
         ),
         SizedBox(height: 16.h),

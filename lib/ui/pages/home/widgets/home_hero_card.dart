@@ -53,66 +53,62 @@ class HomeHeroExpenseCard extends StatelessWidget {
         children: [
           // Top row: Month selector + Available Balance pill (if supported account data exists)
           Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Flexible(
-                child: Container(
-                  padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 3.h),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(20.r),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      appButton(
-                        onPressed: onPreviousMonth,
-                        variant: AppButtonVariant.ghost,
-                        width: 28.w,
-                        height: 28.w,
-                        padding: EdgeInsets.zero,
-                        child: Icon(
-                          Icons.chevron_left_rounded,
-                          size: 18.sp,
+              Container(
+                padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 3.h),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(20.r),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    appButton(
+                      onPressed: onPreviousMonth,
+                      variant: AppButtonVariant.ghost,
+                      width: 28.w,
+                      height: 28.w,
+                      padding: EdgeInsets.zero,
+                      child: Icon(
+                        Icons.chevron_left_rounded,
+                        size: 18.sp,
+                        color: Colors.white,
+                      ),
+                    ),
+                    Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 4.w),
+                      child: AnimatedSwitcher(
+                        duration: disableAnim
+                            ? Duration.zero
+                            : const Duration(milliseconds: 220),
+                        child: appTextView(
+                          CommonMethods.formatMonthYear(summary.monthKey),
+                          fontSize: 12.sp,
+                          fontWeight: FontWeight.w600,
                           color: Colors.white,
+                          maxLines: 1,
                         ),
                       ),
-                      Flexible(
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 4.w),
-                          child: AnimatedSwitcher(
-                            duration: disableAnim
-                                ? Duration.zero
-                                : const Duration(milliseconds: 220),
-                            child: appTextView(
-                              CommonMethods.formatMonthYear(summary.monthKey),
-                              fontSize: 12.sp,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.white,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ),
+                    ),
+                    appButton(
+                      onPressed: canGoNext ? onNextMonth : null,
+                      isDisabled: !canGoNext,
+                      variant: AppButtonVariant.ghost,
+                      width: 28.w,
+                      height: 28.w,
+                      padding: EdgeInsets.zero,
+                      child: Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18.sp,
+                        color: canGoNext ? Colors.white : Colors.white38,
                       ),
-                      appButton(
-                        onPressed: canGoNext ? onNextMonth : null,
-                        isDisabled: !canGoNext,
-                        variant: AppButtonVariant.ghost,
-                        width: 28.w,
-                        height: 28.w,
-                        padding: EdgeInsets.zero,
-                        child: Icon(
-                          Icons.chevron_right_rounded,
-                          size: 18.sp,
-                          color: canGoNext ? Colors.white : Colors.white38,
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
-              SizedBox(width: 8.w),
-              if (summary.availableBalance != null)
+              if (summary.availableBalance != null) ...[
+                SizedBox(width: 8.w),
                 Flexible(
                   child: Container(
                     padding: EdgeInsets.symmetric(
@@ -134,6 +130,7 @@ class HomeHeroExpenseCard extends StatelessWidget {
                     ),
                   ),
                 ),
+              ],
             ],
           ),
           SizedBox(height: 18.h),

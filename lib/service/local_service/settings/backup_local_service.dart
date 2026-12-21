@@ -260,7 +260,6 @@ class BackupLocalService {
         await txn.delete(AppDbConstants.tableTransactions);
         await txn.delete(AppDbConstants.tableBudgets);
         await txn.delete(AppDbConstants.tableSmsLogs);
-        await txn.delete(AppDbConstants.tableParseReports);
         await txn.delete(AppDbConstants.tableAccounts);
         await txn.delete(AppDbConstants.tableMerchantRules);
         if (categories.isNotEmpty) {

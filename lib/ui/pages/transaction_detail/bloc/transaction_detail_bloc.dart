@@ -64,24 +64,5 @@ class TransactionDetailBloc
         emit(const TransactionDetailError('Unable to delete transaction'));
       }
     });
-
-    on<ReportTransactionParseIssue>((event, emit) async {
-      try {
-        await _txService.reportParseIssue(
-          transactionId: event.transactionId,
-          issueType: event.issueType,
-          comment: event.comment,
-        );
-        emit(
-          const TransactionDetailActionSuccess(
-            'Saved parse feedback locally to improve future detection',
-          ),
-        );
-      } on LocalException catch (e) {
-        emit(TransactionDetailError(e.message));
-      } catch (_) {
-        emit(const TransactionDetailError('Unable to save feedback'));
-      }
-    });
   }
 }

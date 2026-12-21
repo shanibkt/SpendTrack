@@ -211,33 +211,4 @@ class TransactionLocalService {
       throw LocalException('Unable to delete transaction', cause: e);
     }
   }
-
-  Future<void> reportParseIssue({
-    required int transactionId,
-    required String issueType,
-    String? comment,
-  }) async {
-    try {
-      final db = await AppDatabase().database;
-      await db.transaction((txn) async {
-        await txn.insert(AppDbConstants.tableParseReports, {
-          AppDbConstants.colTransactionId: transactionId,
-          AppDbConstants.colIssueType: issueType,
-          AppDbConstants.colComment: comment,
-          AppDbConstants.colCreatedAt: DateTime.now().toIso8601String(),
-        });
-        await txn.update(
-          AppDbConstants.tableTransactions,
-          {
-            AppDbConstants.colIsReported: 1,
-            AppDbConstants.colUpdatedAt: DateTime.now().toIso8601String(),
-          },
-          where: '${AppDbConstants.colId} = ?',
-          whereArgs: [transactionId],
-        );
-      });
-    } catch (e) {
-      throw LocalException('Unable to submit parse feedback', cause: e);
-    }
-  }
 }

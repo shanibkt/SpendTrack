@@ -353,15 +353,7 @@ class _TransactionDetailPageState extends State<TransactionDetailPage> {
                     height: 1.5,
                   ),
                 ),
-                if (tx.isReported) ...[
-                  SizedBox(height: 8.h),
-                  appTextView(
-                    'Parse feedback recorded locally',
-                    fontSize: 11.sp,
-                    fontWeight: FontWeight.w600,
-                    color: AppColor.warningAmber,
-                  ),
-                ],
+
               ],
             ),
           ),
@@ -413,36 +405,7 @@ class _TransactionDetailPageState extends State<TransactionDetailPage> {
           ],
         ),
 
-        if (tx.isAutoDetected) ...[
-          SizedBox(height: 10.h),
-          appButton(
-            onPressed: () async {
-              if (tx.id == null) return;
-              final result =
-                  await showModalBottomSheet<
-                    ({String issueType, String? comment})
-                  >(
-                    context: context,
-                    isScrollControlled: true,
-                    backgroundColor: Colors.transparent,
-                    builder: (_) => const ReportParseIssueSheet(),
-                  );
-              if (result != null && context.mounted) {
-                context.read<TransactionDetailBloc>().add(
-                  ReportTransactionParseIssue(
-                    transactionId: tx.id!,
-                    issueType: result.issueType,
-                    comment: result.comment,
-                  ),
-                );
-              }
-            },
-            label: 'Report Incorrectly Parsed Transaction',
-            icon: Icons.flag_outlined,
-            variant: AppButtonVariant.outlined,
-            width: double.infinity,
-          ),
-        ],
+
       ],
     );
   }

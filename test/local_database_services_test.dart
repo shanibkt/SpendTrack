@@ -172,7 +172,6 @@ void main() {
           'transaction_date': now,
           'payment_method': 'UPI',
           'detection_source': 'manual',
-          'is_reported': 0,
           'created_at': now,
           'updated_at': now,
         },
@@ -426,7 +425,6 @@ void main() {
             ${AppDbConstants.colSmsSender} TEXT,
             ${AppDbConstants.colSmsHash} TEXT UNIQUE,
             ${AppDbConstants.colNotes} TEXT,
-            ${AppDbConstants.colIsReported} INTEGER NOT NULL DEFAULT 0,
             ${AppDbConstants.colCreatedAt} TEXT NOT NULL,
             ${AppDbConstants.colUpdatedAt} TEXT NOT NULL
           )

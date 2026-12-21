@@ -33,18 +33,3 @@ class DeleteTransactionDetail extends TransactionDetailEvent {
   @override
   List<Object?> get props => [transactionId];
 }
-
-class ReportTransactionParseIssue extends TransactionDetailEvent {
-  final int transactionId;
-  final String issueType;
-  final String? comment;
-
-  const ReportTransactionParseIssue({
-    required this.transactionId,
-    required this.issueType,
-    this.comment,
-  });
-
-  @override
-  List<Object?> get props => [transactionId, issueType, comment];
-}

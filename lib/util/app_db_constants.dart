@@ -11,7 +11,6 @@ class AppDbConstants {
   static const String tableBudgets = 'budgets';
   static const String tableSmsLogs = 'sms_logs';
   static const String tableBankSenders = 'bank_senders';
-  static const String tableParseReports = 'parse_reports';
   static const String tableAccounts = 'accounts';
   static const String tableMerchantRules = 'merchant_rules';
 
@@ -37,7 +36,6 @@ class AppDbConstants {
   static const String colSmsSender = 'sms_sender';
   static const String colSmsHash = 'sms_hash';
   static const String colNotes = 'notes';
-  static const String colIsReported = 'is_reported';
 
   // Categories Columns
   static const String colName = 'name';
@@ -64,10 +62,6 @@ class AppDbConstants {
   static const String colSenderCode = 'sender_code';
   static const String colIsEnabled = 'is_enabled';
 
-  // Parse Reports Columns
-  static const String colTransactionId = 'transaction_id';
-  static const String colIssueType = 'issue_type';
-  static const String colComment = 'comment';
 
   // Accounts Columns
   static const String colLatestBalance = 'latest_balance';

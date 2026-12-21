@@ -76,7 +76,6 @@ class AppDatabase {
         ${AppDbConstants.colSmsSender} TEXT,
         ${AppDbConstants.colSmsHash} TEXT UNIQUE,
         ${AppDbConstants.colNotes} TEXT,
-        ${AppDbConstants.colIsReported} INTEGER NOT NULL DEFAULT 0,
         ${AppDbConstants.colCreatedAt} TEXT NOT NULL,
         ${AppDbConstants.colUpdatedAt} TEXT NOT NULL
       )
@@ -129,15 +128,6 @@ class AppDatabase {
       )
     ''');
 
-    await db.execute('''
-      CREATE TABLE ${AppDbConstants.tableParseReports} (
-        ${AppDbConstants.colId} INTEGER PRIMARY KEY AUTOINCREMENT,
-        ${AppDbConstants.colTransactionId} INTEGER NOT NULL,
-        ${AppDbConstants.colIssueType} TEXT NOT NULL,
-        ${AppDbConstants.colComment} TEXT,
-        ${AppDbConstants.colCreatedAt} TEXT NOT NULL
-      )
-    ''');
 
     await _createV2Tables(db);
     await SeedData.seedDefaultCategoriesAndSenders(db);
@@ -177,7 +167,6 @@ class AppDatabase {
       await txn.delete(AppDbConstants.tableTransactions);
       await txn.delete(AppDbConstants.tableBudgets);
       await txn.delete(AppDbConstants.tableSmsLogs);
-      await txn.delete(AppDbConstants.tableParseReports);
       await txn.delete(AppDbConstants.tableAccounts);
       await txn.delete(AppDbConstants.tableMerchantRules);
       await txn.delete(AppDbConstants.tableCategories);

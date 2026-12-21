@@ -18,6 +18,7 @@ import '../../widgets/financial_summary_card.dart';
 import '../../widgets/loading_skeleton_widget.dart';
 import '../../widgets/transaction_card.dart';
 import '../categories/categories_page.dart';
+import '../settings/bloc/settings_bloc.dart';
 import '../sms_tracking/sms_tracking_page.dart';
 import '../transaction_detail/transaction_detail_page.dart';
 import 'bloc/home_bloc.dart';
@@ -56,6 +57,46 @@ class _HomePageState extends State<HomePage> {
   void _changeMonth(String nextKey) {
     setState(() => _selectedMonthKey = nextKey);
     _loadDashboard();
+  }
+
+  Future<void> _editNameDialog(String currentName) async {
+    final ctrl = TextEditingController(text: currentName);
+    final saved = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: appTextView(
+          'Display Name',
+          fontSize: 17.sp,
+          fontWeight: FontWeight.w600,
+          color: AppColor.primaryText(ctx),
+        ),
+        content: TextField(
+          controller: ctrl,
+          decoration: const InputDecoration(hintText: 'Enter your name'),
+          autofocus: true,
+        ),
+        actions: [
+          appButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            label: 'Cancel',
+            variant: AppButtonVariant.ghost,
+            height: 38.h,
+          ),
+          appButton(
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text),
+            label: 'Save',
+            height: 38.h,
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (saved != null && saved.trim().isNotEmpty && mounted) {
+      context.read<SettingsBloc>().add(UpdateUserProfileName(saved));
+      setState(() {});
+      CommonMethods.showAppSnackBar(context, 'Display name updated successfully');
+      _loadDashboard();
+    }
   }
 
   @override
@@ -98,6 +139,7 @@ class _HomePageState extends State<HomePage> {
                   _HomeHeader(
                     initials: initials,
                     userName: userName,
+                    onProfileTap: () => _editNameDialog(userName),
                     onTrackingTap: () async {
                       await AppRoute.push(context, const SmsTrackingPage());
                       if (mounted) _loadDashboard();
@@ -313,58 +355,83 @@ class _HomeHeader extends StatelessWidget {
   final String userName;
   final VoidCallback onTrackingTap;
   final VoidCallback onSettingsTap;
+  final VoidCallback onProfileTap;
 
   const _HomeHeader({
     required this.initials,
     required this.userName,
     required this.onTrackingTap,
     required this.onSettingsTap,
+    required this.onProfileTap,
   });
 
   @override
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Container(
-          width: 44.w,
-          height: 44.w,
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [AppColor.midnightNavy, AppColor.premiumBlue],
-            ),
-            borderRadius: BorderRadius.circular(14.r),
-          ),
-          child: Center(
-            child: appTextView(
-              initials,
-              fontSize: 15.sp,
-              fontWeight: FontWeight.w700,
-              color: Colors.white,
-            ),
-          ),
-        ),
-        SizedBox(width: 12.w),
         Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              appTextView(
-                'Good morning!',
-                fontSize: 12.sp,
-                fontWeight: FontWeight.w500,
-                color: AppColor.secondaryText(context),
-              ),
-              appTextView(
-                userName,
-                fontSize: 18.sp,
-                fontWeight: FontWeight.w700,
-                color: AppColor.primaryText(context),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
+          child: InkWell(
+            onTap: onProfileTap,
+            borderRadius: BorderRadius.circular(14.r),
+            child: Row(
+              children: [
+                Container(
+                  width: 44.w,
+                  height: 44.w,
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [AppColor.midnightNavy, AppColor.premiumBlue],
+                    ),
+                    borderRadius: BorderRadius.circular(14.r),
+                  ),
+                  child: Center(
+                    child: appTextView(
+                      initials,
+                      fontSize: 15.sp,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+                SizedBox(width: 12.w),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      appTextView(
+                        'Good morning!',
+                        fontSize: 12.sp,
+                        fontWeight: FontWeight.w500,
+                        color: AppColor.secondaryText(context),
+                      ),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: appTextView(
+                              userName,
+                              fontSize: 18.sp,
+                              fontWeight: FontWeight.w700,
+                              color: AppColor.primaryText(context),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          SizedBox(width: 4.w),
+                          Icon(
+                            Icons.edit_rounded,
+                            size: 14.sp,
+                            color: AppColor.secondaryText(context),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
+        SizedBox(width: 8.w),
         appButton(
           onPressed: onTrackingTap,
           variant: AppButtonVariant.container,
