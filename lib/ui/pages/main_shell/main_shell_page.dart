@@ -98,6 +98,7 @@ class _MainShellPageState extends State<MainShellPage> {
   }
 
   void _switchTab(int index) {
+    if (_currentIndex == index) return;
     setState(() => _currentIndex = index);
     _refreshTab(index);
   }

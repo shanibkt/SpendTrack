@@ -179,7 +179,7 @@ class _TransactionDetailPageState extends State<TransactionDetailPage> {
               ),
               SizedBox(height: 12.h),
               appTextView(
-                tx.merchant,
+                tx.categoryName,
                 fontSize: 18.sp,
                 fontWeight: FontWeight.w700,
                 color: AppColor.primaryText(context),
@@ -360,49 +360,26 @@ class _TransactionDetailPageState extends State<TransactionDetailPage> {
         ],
         SizedBox(height: 18.h),
 
-        // Quick Actions Row
-        Row(
-          children: [
-            Expanded(
-              child: appButton(
-                onPressed: isTransfer
-                    ? null
-                    : () {
-                        context.read<TransactionDetailBloc>().add(
-                          UpdateTransactionDetail(
-                            tx.copyWith(type: AppConstants.typeTransfer),
-                          ),
-                        );
-                      },
-                isDisabled: isTransfer,
-                label: isTransfer ? 'Marked Transfer' : 'Mark as Transfer',
-                icon: Icons.swap_horiz_rounded,
-                variant: AppButtonVariant.secondary,
-              ),
-            ),
-            SizedBox(width: 10.w),
-            Expanded(
-              child: appButton(
-                onPressed: () async {
-                  if (tx.id == null) return;
-                  final confirmed = await CommonMethods.showConfirmDeleteDialog(
-                    context,
-                    title: 'Delete Transaction?',
-                    message:
-                        'This removes ${tx.merchant} (${CommonMethods.formatCurrency(tx.amount)}) from your local database.',
-                  );
-                  if (confirmed && context.mounted) {
-                    context.read<TransactionDetailBloc>().add(
-                      DeleteTransactionDetail(tx.id!),
-                    );
-                  }
-                },
-                label: 'Delete',
-                icon: Icons.delete_outline_rounded,
-                variant: AppButtonVariant.danger,
-              ),
-            ),
-          ],
+        // Quick Action Delete Button
+        appButton(
+          onPressed: () async {
+            if (tx.id == null) return;
+            final confirmed = await CommonMethods.showConfirmDeleteDialog(
+              context,
+              title: 'Delete Transaction?',
+              message:
+                  'This removes ${tx.categoryName} (${CommonMethods.formatCurrency(tx.amount)}) from your local database.',
+            );
+            if (confirmed && context.mounted) {
+              context.read<TransactionDetailBloc>().add(
+                DeleteTransactionDetail(tx.id!),
+              );
+            }
+          },
+          label: 'Delete Transaction',
+          icon: Icons.delete_outline_rounded,
+          variant: AppButtonVariant.danger,
+          width: double.infinity,
         ),
 
 

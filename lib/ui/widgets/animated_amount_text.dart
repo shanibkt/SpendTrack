@@ -14,6 +14,8 @@ class AnimatedAmountText extends StatelessWidget {
   final bool showDecimal;
   final Duration duration;
 
+  static bool _hasAnimatedThisSession = false;
+
   const AnimatedAmountText({
     super.key,
     required this.amount,
@@ -29,7 +31,13 @@ class AnimatedAmountText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final disableAnim = MediaQuery.disableAnimationsOf(context);
-    if (disableAnim) {
+    final shouldAnimate = !disableAnim && !_hasAnimatedThisSession;
+
+    if (shouldAnimate) {
+      _hasAnimatedThisSession = true;
+    }
+
+    if (!shouldAnimate) {
       return appTextView(
         CommonMethods.formatCurrency(
           amount,

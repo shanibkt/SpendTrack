@@ -77,7 +77,7 @@ class TransactionCard extends StatelessWidget {
                   children: [
                     Expanded(
                       child: appTextView(
-                        transaction.merchant,
+                        transaction.categoryName,
                         fontSize: 14.sp,
                         fontWeight: FontWeight.w600,
                         color: AppColor.primaryText(context),
@@ -127,31 +127,34 @@ class TransactionCard extends StatelessWidget {
                 SizedBox(height: 4.h),
                 Row(
                   children: [
-                    Flexible(
-                      child: appTextView(
-                        transaction.categoryName,
-                        fontSize: 11.5.sp,
-                        fontWeight: FontWeight.w500,
-                        color: AppColor.secondaryText(context),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
                     appTextView(
-                      ' • ${CommonMethods.formatTime(transaction.transactionDate)}',
-                      fontSize: 11.sp,
-                      fontWeight: FontWeight.w400,
+                      CommonMethods.formatTime(transaction.transactionDate),
+                      fontSize: 11.5.sp,
+                      fontWeight: FontWeight.w500,
                       color: AppColor.secondaryText(context),
                     ),
                     if (transaction.accountMask != null &&
                         transaction.accountMask!.isNotEmpty) ...[
                       appTextView(
                         ' • ${transaction.accountMask!}',
-                        fontSize: 10.5.sp,
+                        fontSize: 11.5.sp,
                         fontWeight: FontWeight.w500,
                         color: AppColor.secondaryText(context),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                    if (transaction.notes != null &&
+                        transaction.notes!.isNotEmpty) ...[
+                      Flexible(
+                        child: appTextView(
+                          ' • ${transaction.notes!}',
+                          fontSize: 11.5.sp,
+                          fontWeight: FontWeight.w500,
+                          color: AppColor.secondaryText(context),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ],
                   ],

@@ -392,7 +392,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                       context,
                       title: 'Delete Transaction?',
                       message:
-                          'Remove ${tx.merchant} (${CommonMethods.formatCurrency(tx.amount)}) from your local ledger?',
+                          'Remove ${tx.categoryName} (${CommonMethods.formatCurrency(tx.amount)}) from your local ledger?',
                     );
                     if (!context.mounted) return;
                     if (confirmed) {

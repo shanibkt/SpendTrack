@@ -349,15 +349,52 @@ class SmsParserEngine {
     );
   }
 
+  static bool _isInvalidMerchant(String candidate) {
+    final lower = candidate.toLowerCase().trim();
+    if (lower.isEmpty) return true;
+    if (RegExp(
+      r'^(a/c|acct|account|card|xx|\d+)',
+      caseSensitive: false,
+    ).hasMatch(candidate)) {
+      return true;
+    }
+    const invalidList = [
+      'help',
+      'helpline',
+      'helpdesk',
+      'support',
+      'customer care',
+      'care',
+      'toll free',
+      'tollfree',
+      'info',
+      'query',
+      'queries',
+      'transaction',
+      'txn',
+      'alert',
+      'sms',
+      'message',
+      'bank',
+      'branch',
+      'atm',
+      'pos',
+    ];
+    for (final invalid in invalidList) {
+      if (lower == invalid ||
+          lower.startsWith('$invalid ') ||
+          lower.endsWith(' $invalid')) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   static String _extractMerchant(String body, String txType, String? bankName) {
     final match = _merchantAfterPreposition.firstMatch(body);
     if (match != null) {
       final candidate = match.group(1)?.trim() ?? '';
-      if (candidate.isNotEmpty &&
-          !RegExp(
-            r'^(a/c|acct|account|card|xx|\d+)',
-            caseSensitive: false,
-          ).hasMatch(candidate)) {
+      if (!_isInvalidMerchant(candidate)) {
         if (candidate.contains('@')) {
           return _titleCase(candidate.split('@').first.replaceAll('.', ' '));
         }
