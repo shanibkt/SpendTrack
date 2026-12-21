@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-/// PaisaFlow design tokens for light and dark themes.
+/// SpendTrack design tokens for light and dark themes.
 class AppColor {
   AppColor._();
 

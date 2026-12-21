@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../../../data/models/settings/settings_state_model.dart';
@@ -14,7 +16,7 @@ import '../local_exception.dart';
 class BackupLocalService {
   Future<Directory> _backupDir() async {
     final docs = await getApplicationDocumentsDirectory();
-    final dir = Directory(p.join(docs.path, 'paisaflow_backups'));
+    final dir = Directory(p.join(docs.path, 'spendtrack_backups'));
     if (!await dir.exists()) {
       await dir.create(recursive: true);
     }
@@ -105,7 +107,7 @@ class BackupLocalService {
       final merchantRules = await db.query(AppDbConstants.tableMerchantRules);
 
       final payload = <String, Object?>{
-        'app': 'PaisaFlow',
+        'app': 'SpendTrack',
         'schemaVersion': AppDbConstants.dbVersion,
         'exportedAt': DateTime.now().toIso8601String(),
         'categories': categories,
@@ -123,7 +125,7 @@ class BackupLocalService {
           .replaceAll(':', '-')
           .split('.')
           .first;
-      final file = File(p.join(dir.path, 'paisaflow_backup_$stamp.json'));
+      final file = File(p.join(dir.path, 'spendtrack_backup_$stamp.json'));
       await file.writeAsString(jsonStr);
       final stat = await file.stat();
 
@@ -180,7 +182,7 @@ class BackupLocalService {
           .replaceAll(':', '-')
           .split('.')
           .first;
-      final file = File(p.join(dir.path, 'paisaflow_transactions_$stamp.csv'));
+      final file = File(p.join(dir.path, 'spendtrack_transactions_$stamp.csv'));
       await file.writeAsString(buffer.toString());
       return file.path;
     } catch (e) {
@@ -206,10 +208,11 @@ class BackupLocalService {
   Future<int> restoreBackupFromJson(String jsonContent) async {
     try {
       final decoded = jsonDecode(jsonContent);
+      final appName = decoded is Map ? decoded['app'] : null;
       if (decoded is! Map ||
-          decoded['app'] != 'PaisaFlow' ||
+          (appName != 'SpendTrack' && appName != 'PaisaFlow') ||
           decoded['transactions'] is! List) {
-        throw const LocalException('Invalid PaisaFlow backup file format');
+        throw const LocalException('Invalid SpendTrack backup file format');
       }
 
       final categories = (decoded['categories'] as List? ?? [])
@@ -327,5 +330,35 @@ class BackupLocalService {
     }
     final escaped = safe.replaceAll('"', '""');
     return '"$escaped"';
+  }
+
+  Future<void> shareBackupFile(String filePath) async {
+    try {
+      final file = File(filePath);
+      if (!await file.exists()) {
+        throw const LocalException('File to share does not exist');
+      }
+      await Share.shareXFiles([XFile(filePath)], text: 'SpendTrack Export / Backup');
+    } catch (e) {
+      if (e is LocalException) rethrow;
+      throw LocalException('Failed to share file', cause: e);
+    }
+  }
+
+  Future<int> pickAndRestoreBackup() async {
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['json'],
+      );
+      if (result == null || result.files.single.path == null) {
+        return 0; // User canceled
+      }
+      return await restoreBackupFromFile(result.files.single.path!);
+    } on LocalException {
+      rethrow;
+    } catch (e) {
+      throw LocalException('Failed to pick or restore backup file', cause: e);
+    }
   }
 }

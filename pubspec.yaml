@@ -1,5 +1,5 @@
-name: paisa_flow
-description: "A new Flutter project."
+name: spend_track
+description: "SpendTrack offline personal finance tracker."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -44,6 +44,8 @@ dependencies:
   path_provider: ^2.1.7
   flutter_screenutil: ^5.9.3
   intl: ^0.20.3
+  file_picker: ^8.1.4
+  share_plus: ^10.1.4
 
 dev_dependencies:
   flutter_test:
@@ -69,6 +71,7 @@ flutter:
   uses-material-design: true
 
   assets:
+    - assets/logo/new logo.png
     - assets/logo/paisa_flow.png
     - shorebird.yaml
 

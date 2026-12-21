@@ -9,6 +9,7 @@ import '../../../data/models/transaction/transaction_model.dart';
 import '../../../util/app_constants.dart';
 import '../../../util/app_db_constants.dart';
 import '../../../util/app_sp.dart';
+import '../../../util/common_methods.dart';
 import '../app_database.dart';
 import '../local_exception.dart';
 import '../sms/android_sms_channel.dart';
@@ -321,7 +322,7 @@ class SmsTrackingLocalService {
             (incremental ? AppSp.lastScanTime?.millisecondsSinceEpoch : null);
 
         final rawMessages = await _smsChannel.readInboxMessages(
-          limit: 500,
+          limit: 5000,
           sinceMs: sinceMs,
         );
         final messages = rawMessages.isNotEmpty
@@ -411,6 +412,14 @@ class SmsTrackingLocalService {
         final persisted = await _persistOutcome(db, outcome);
         if (persisted.savedTx != null) {
           await AppSp.setLastScanTime(DateTime.now());
+          final savedTx = persisted.savedTx!;
+          final isIncome = savedTx.type == AppConstants.typeIncome || savedTx.type == AppConstants.typeRefund;
+          final actionText = isIncome ? 'credited' : 'debited';
+          final amountStr = CommonMethods.formatCurrency(savedTx.amount);
+          _smsChannel.showNotification(
+            title: savedTx.categoryName,
+            message: '$amountStr $actionText',
+          );
         }
         return persisted.savedTx;
       } catch (_) {

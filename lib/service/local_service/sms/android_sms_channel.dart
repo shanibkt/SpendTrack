@@ -67,6 +67,18 @@ class AndroidSmsChannel {
     }
   }
 
+  Future<void> showNotification({
+    required String title,
+    required String message,
+  }) async {
+    try {
+      await _channel.invokeMethod('showTransactionNotification', {
+        'title': title,
+        'message': message,
+      });
+    } catch (_) {}
+  }
+
   Future<List<RawSmsMessage>> readInboxMessages({
     int limit = 250,
     int? sinceMs,

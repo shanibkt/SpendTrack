@@ -2,25 +2,25 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:paisa_flow/data/models/budget/budget_model.dart';
-import 'package:paisa_flow/data/models/category/category_model.dart';
-import 'package:paisa_flow/data/models/insights/insights_summary_model.dart';
-import 'package:paisa_flow/data/models/transaction/transaction_model.dart';
-import 'package:paisa_flow/service/local_service/app_database.dart';
-import 'package:paisa_flow/service/local_service/budget/budget_local_service.dart';
-import 'package:paisa_flow/service/local_service/category/category_local_service.dart';
-import 'package:paisa_flow/service/local_service/dashboard/dashboard_local_service.dart';
-import 'package:paisa_flow/service/local_service/insights/insights_local_service.dart';
-import 'package:paisa_flow/service/local_service/local_exception.dart';
-import 'package:paisa_flow/service/local_service/settings/backup_local_service.dart';
-import 'package:paisa_flow/service/local_service/sms/sms_parser_engine.dart';
-import 'package:paisa_flow/service/local_service/sms_tracking/sms_tracking_local_service.dart';
-import 'package:paisa_flow/service/local_service/transaction/transaction_local_service.dart';
-import 'package:paisa_flow/util/app_constants.dart';
-import 'package:paisa_flow/util/app_db_constants.dart';
-import 'package:paisa_flow/util/app_sp.dart';
-import 'package:paisa_flow/util/common_methods.dart';
-import 'package:paisa_flow/util/money_math.dart';
+import 'package:spend_track/data/models/budget/budget_model.dart';
+import 'package:spend_track/data/models/category/category_model.dart';
+import 'package:spend_track/data/models/insights/insights_summary_model.dart';
+import 'package:spend_track/data/models/transaction/transaction_model.dart';
+import 'package:spend_track/service/local_service/app_database.dart';
+import 'package:spend_track/service/local_service/budget/budget_local_service.dart';
+import 'package:spend_track/service/local_service/category/category_local_service.dart';
+import 'package:spend_track/service/local_service/dashboard/dashboard_local_service.dart';
+import 'package:spend_track/service/local_service/insights/insights_local_service.dart';
+import 'package:spend_track/service/local_service/local_exception.dart';
+import 'package:spend_track/service/local_service/settings/backup_local_service.dart';
+import 'package:spend_track/service/local_service/sms/sms_parser_engine.dart';
+import 'package:spend_track/service/local_service/sms_tracking/sms_tracking_local_service.dart';
+import 'package:spend_track/service/local_service/transaction/transaction_local_service.dart';
+import 'package:spend_track/util/app_constants.dart';
+import 'package:spend_track/util/app_db_constants.dart';
+import 'package:spend_track/util/app_sp.dart';
+import 'package:spend_track/util/common_methods.dart';
+import 'package:spend_track/util/money_math.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -160,7 +160,7 @@ void main() {
     final backupService = BackupLocalService();
     final now = DateTime.now().toIso8601String();
     final payload = jsonEncode({
-      'app': 'PaisaFlow',
+      'app': 'SpendTrack',
       'schemaVersion': 2,
       'exportedAt': now,
       'transactions': [
@@ -373,7 +373,7 @@ void main() {
     await expectLater(
       () => backupService.restoreBackupFromJson(
         jsonEncode({
-          'app': 'PaisaFlow',
+          'app': 'SpendTrack',
           'transactions': [
             {'amount': -50, 'merchant': '', 'transaction_date': 'bad-date'},
           ],

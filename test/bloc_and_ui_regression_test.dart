@@ -1,15 +1,15 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:paisa_flow/data/models/budget/budget_model.dart';
-import 'package:paisa_flow/data/models/category/category_model.dart';
-import 'package:paisa_flow/data/models/transaction/transaction_model.dart';
-import 'package:paisa_flow/service/local_service/app_database.dart';
-import 'package:paisa_flow/ui/pages/add_expense/bloc/add_expense_bloc.dart';
-import 'package:paisa_flow/ui/pages/budgets/bloc/budgets_bloc.dart';
-import 'package:paisa_flow/ui/pages/categories/bloc/categories_bloc.dart';
-import 'package:paisa_flow/ui/pages/transactions/bloc/transactions_bloc.dart';
-import 'package:paisa_flow/util/app_constants.dart';
-import 'package:paisa_flow/util/app_sp.dart';
-import 'package:paisa_flow/util/common_methods.dart';
+import 'package:spend_track/data/models/budget/budget_model.dart';
+import 'package:spend_track/data/models/category/category_model.dart';
+import 'package:spend_track/data/models/transaction/transaction_model.dart';
+import 'package:spend_track/service/local_service/app_database.dart';
+import 'package:spend_track/ui/pages/add_expense/bloc/add_expense_bloc.dart';
+import 'package:spend_track/ui/pages/budgets/bloc/budgets_bloc.dart';
+import 'package:spend_track/ui/pages/categories/bloc/categories_bloc.dart';
+import 'package:spend_track/ui/pages/transactions/bloc/transactions_bloc.dart';
+import 'package:spend_track/util/app_constants.dart';
+import 'package:spend_track/util/app_sp.dart';
+import 'package:spend_track/util/common_methods.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 

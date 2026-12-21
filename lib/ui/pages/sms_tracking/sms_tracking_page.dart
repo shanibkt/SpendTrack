@@ -227,7 +227,7 @@ class _SmsTrackingPageState extends State<SmsTrackingPage> {
             padding: EdgeInsets.only(bottom: 14.h),
             child: PermissionExplanationCard(
               title: 'SMS Permission Required for Live Inbox Scan',
-              description: 'Grant Android READ_SMS access so PaisaFlow can automatically scan incoming bank & UPI SMS alerts.',
+              description: 'Grant Android READ_SMS access so SpendTrack can automatically scan incoming bank & UPI SMS alerts.',
               assurances: const [
                 'Processed strictly on your device — zero internet usage',
                 'Only financial alerts are extracted; OTPs are ignored',

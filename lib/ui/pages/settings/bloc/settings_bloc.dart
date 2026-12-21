@@ -117,6 +117,29 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
       }
     });
 
+    on<ShareBackupFile>((event, emit) async {
+      try {
+        await _backupService.shareBackupFile(event.filePath);
+      } on LocalException catch (e) {
+        emit(SettingsError(e.message));
+      } catch (_) {
+        emit(const SettingsError('Failed to share backup file'));
+      }
+    });
+
+    on<PickAndRestoreBackup>((event, emit) async {
+      try {
+        final count = await _backupService.pickAndRestoreBackup();
+        if (count > 0) {
+          emit(SettingsActionSuccess('Restored $count transactions from picked backup'));
+        }
+      } on LocalException catch (e) {
+        emit(SettingsError(e.message));
+      } catch (_) {
+        emit(const SettingsError('Backup restoration failed'));
+      }
+    });
+
     on<DeleteAllAppData>((event, emit) async {
       try {
         await AppDatabase().resetAllUserData(

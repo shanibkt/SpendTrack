@@ -31,7 +31,7 @@ class AnimatedAmountText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final disableAnim = MediaQuery.disableAnimationsOf(context);
-    final shouldAnimate = !disableAnim && !_hasAnimatedThisSession;
+    final shouldAnimate = !disableAnim && !_hasAnimatedThisSession && amount != 0;
 
     if (shouldAnimate) {
       _hasAnimatedThisSession = true;

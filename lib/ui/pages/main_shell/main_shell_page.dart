@@ -158,7 +158,7 @@ class _MainShellPageState extends State<MainShellPage> {
           const InsightsPage(),
           SettingsPage(
             onThemeModeChanged: (mode) {
-              PaisaFlowApp.themeModeNotifier.value = mode;
+              SpendTrackApp.themeModeNotifier.value = mode;
             },
             onDataMutated: _refreshAllData,
           ),

@@ -5,7 +5,7 @@
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
 
     <application
-        android:label="PaisaFlow"
+        android:label="SpendTrack"
         android:name="${applicationName}"
         android:allowBackup="false"
         android:fullBackupContent="false"

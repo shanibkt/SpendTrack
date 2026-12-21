@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:paisa_flow/service/local_service/seed_data.dart';
-import 'package:paisa_flow/service/local_service/sms/sms_parser_engine.dart';
-import 'package:paisa_flow/util/app_constants.dart';
+import 'package:spend_track/service/local_service/seed_data.dart';
+import 'package:spend_track/service/local_service/sms/sms_parser_engine.dart';
+import 'package:spend_track/util/app_constants.dart';
 
 void main() {
   final now = DateTime(2026, 12, 18, 14, 30);

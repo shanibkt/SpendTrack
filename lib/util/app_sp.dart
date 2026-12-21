@@ -128,7 +128,7 @@ class AppSp {
   }
 
   static String get userName =>
-      _prefs?.getString(_keyUserName) ?? 'PaisaFlow User';
+      _prefs?.getString(_keyUserName) ?? 'SpendTrack User';
   static Future<void> setUserName(String name) async {
     final p = await _getPrefs();
     await p.setString(_keyUserName, name);

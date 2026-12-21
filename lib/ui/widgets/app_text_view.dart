@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Mandatory reusable text widget across the entire PaisaFlow application.
+/// Mandatory reusable text widget across the entire SpendTrack application.
 /// Raw Flutter `Text(...)` widgets must not be used directly outside this file.
 Widget appTextView(
   String text, {

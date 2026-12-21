@@ -76,7 +76,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   padding: EdgeInsets.fromLTRB(20.w, 12.h, 16.w, 8.h),
                   child: Row(
                     children: [
-                      const PaisaFlowBrandMark(),
+                      const SpendTrackBrandMark(),
                       const Spacer(),
                       Row(
                         children: List.generate(5, (i) {
@@ -166,8 +166,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
   }
 }
 
-class PaisaFlowBrandMark extends StatelessWidget {
-  const PaisaFlowBrandMark({super.key});
+class SpendTrackBrandMark extends StatelessWidget {
+  const SpendTrackBrandMark({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -178,15 +178,15 @@ class PaisaFlowBrandMark extends StatelessWidget {
           borderRadius: BorderRadius.circular(11.r),
           child: Image.asset(
             AppConstants.appLogoPath,
-            width: 34.w,
-            height: 34.w,
+            width: 32.w,
+            height: 32.w,
             fit: BoxFit.cover,
           ),
         ),
-        SizedBox(width: 9.w),
+        SizedBox(width: 7.w),
         appTextView(
-          'PaisaFlow',
-          fontSize: 17.sp,
+          'SpendTrack',
+          fontSize: 16.sp,
           fontWeight: FontWeight.w700,
           color: AppColor.primaryText(context),
         ),

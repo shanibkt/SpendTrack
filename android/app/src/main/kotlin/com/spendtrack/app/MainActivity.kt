@@ -1,4 +1,4 @@
-package com.example.paisa_flow
+package com.spendtrack.app
 
 import android.Manifest
 import android.content.Intent
@@ -19,8 +19,8 @@ import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
     companion object {
-        private const val CHANNEL = "com.example.paisa_flow/sms"
-        private const val STREAM_CHANNEL = "com.example.paisa_flow/sms_stream"
+        private const val CHANNEL = "com.spendtrack.app/sms"
+        private const val STREAM_CHANNEL = "com.spendtrack.app/sms_stream"
         private const val SMS_PERMISSION_REQUEST_CODE = 4207
         private const val MAX_INBOX_QUERY_LIMIT = 1000
     }

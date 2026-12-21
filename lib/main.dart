@@ -13,17 +13,17 @@ import 'util/app_sp.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppSp.init();
-  PaisaFlowApp.themeModeNotifier.value = AppSp.themeMode;
-  runApp(PaisaFlowApp(showOnboarding: !AppSp.isOnboardingDone));
+  SpendTrackApp.themeModeNotifier.value = AppSp.themeMode;
+  runApp(SpendTrackApp(showOnboarding: !AppSp.isOnboardingDone));
 }
 
-class PaisaFlowApp extends StatelessWidget {
+class SpendTrackApp extends StatelessWidget {
   final bool showOnboarding;
 
   static final ValueNotifier<ThemeMode> themeModeNotifier =
       ValueNotifier<ThemeMode>(ThemeMode.system);
 
-  const PaisaFlowApp({super.key, this.showOnboarding = false});
+  const SpendTrackApp({super.key, this.showOnboarding = false});
 
   @override
   Widget build(BuildContext context) {

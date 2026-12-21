@@ -1,14 +1,14 @@
-/// Application-wide constants for PaisaFlow.
+/// Application-wide constants for SpendTrack.
 class AppConstants {
   AppConstants._();
 
-  static const String appName = 'PaisaFlow';
+  static const String appName = 'SpendTrack';
   static const String appTagline = 'Your money. Your control.';
   static const String appVersion = '1.0.0 (Build 1)';
-  static const String appLogoPath = 'assets/logo/paisa_flow.png';
+  static const String appLogoPath = 'assets/logo/new logo.png';
   static const String currencySymbol = '₹';
-  static const String smsMethodChannel = 'com.example.paisa_flow/sms';
-  static const String smsStreamChannel = 'com.example.paisa_flow/sms_stream';
+  static const String smsMethodChannel = 'com.spendtrack.app/sms';
+  static const String smsStreamChannel = 'com.spendtrack.app/sms_stream';
 
   // Design viewport reference
   static const double designWidth = 393;

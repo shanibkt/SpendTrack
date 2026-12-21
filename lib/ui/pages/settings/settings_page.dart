@@ -362,6 +362,12 @@ class _SettingsPageState extends State<SettingsPage> {
                     onImportJson: (json) => context.read<SettingsBloc>().add(
                       RestoreBackupFromJson(json),
                     ),
+                    onPickAndRestore: () => context.read<SettingsBloc>().add(
+                      const PickAndRestoreBackup(),
+                    ),
+                    onShareFile: (path) => context.read<SettingsBloc>().add(
+                      ShareBackupFile(path),
+                    ),
                   ),
                 );
               },
@@ -416,7 +422,7 @@ class _SettingsPageState extends State<SettingsPage> {
             _NavRow(
               icon: Icons.info_outline_rounded,
               iconColor: AppColor.premiumBlue,
-              title: 'PaisaFlow Info & Open-Source Licenses',
+              title: 'SpendTrack Info & Open-Source Licenses',
               subtitle: AppConstants.appVersion,
               onTap: () {
                 showModalBottomSheet<void>(

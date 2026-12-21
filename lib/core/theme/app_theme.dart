@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../util/app_color.dart';
 
-/// Light and Dark Material ThemeData definitions for PaisaFlow.
+/// Light and Dark Material ThemeData definitions for SpendTrack.
 class AppTheme {
   AppTheme._();
 

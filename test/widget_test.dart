@@ -1,8 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:paisa_flow/main.dart';
-import 'package:paisa_flow/service/local_service/app_database.dart';
-import 'package:paisa_flow/util/app_sp.dart';
+import 'package:spend_track/main.dart';
+import 'package:spend_track/service/local_service/app_database.dart';
+import 'package:spend_track/util/app_sp.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -42,7 +42,7 @@ void main() {
       tester.view.resetDevicePixelRatio();
     });
 
-    await tester.pumpWidget(const PaisaFlowApp(showOnboarding: false));
+    await tester.pumpWidget(const SpendTrackApp(showOnboarding: false));
     await _pumpUntilFound(tester, find.text('Good morning!'));
 
     expect(find.text('Good morning!'), findsOneWidget);
@@ -72,7 +72,7 @@ void main() {
       tester.view.resetDevicePixelRatio();
     });
 
-    await tester.pumpWidget(const PaisaFlowApp(showOnboarding: true));
+    await tester.pumpWidget(const SpendTrackApp(showOnboarding: true));
     await tester.pump(const Duration(milliseconds: 200));
 
     expect(find.text('Your money. Your control.'), findsOneWidget);

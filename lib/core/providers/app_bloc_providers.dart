@@ -11,7 +11,7 @@ import '../../ui/pages/sms_tracking/bloc/sms_tracking_bloc.dart';
 import '../../ui/pages/transaction_detail/bloc/transaction_detail_bloc.dart';
 import '../../ui/pages/transactions/bloc/transactions_bloc.dart';
 
-/// Central global BLoC registration for PaisaFlow.
+/// Central global BLoC registration for SpendTrack.
 class AppBlocProviders {
   AppBlocProviders._();
 

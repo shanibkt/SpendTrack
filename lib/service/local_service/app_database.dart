@@ -4,7 +4,7 @@ import 'package:sqflite/sqflite.dart';
 import '../../util/app_db_constants.dart';
 import 'seed_data.dart';
 
-/// Singleton SQLite database manager for PaisaFlow.
+/// Singleton SQLite database manager for SpendTrack.
 class AppDatabase {
   AppDatabase._internal();
   static final AppDatabase _instance = AppDatabase._internal();

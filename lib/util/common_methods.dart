@@ -9,7 +9,7 @@ import 'app_constants.dart';
 import 'app_sp.dart';
 import 'money_math.dart';
 
-/// Shared reusable helper utilities across PaisaFlow.
+/// Shared reusable helper utilities across SpendTrack.
 class CommonMethods {
   CommonMethods._();
 
@@ -128,7 +128,7 @@ class CommonMethods {
 
   static String getInitials(String name) {
     final cleaned = name.trim();
-    if (cleaned.isEmpty) return 'PF';
+    if (cleaned.isEmpty) return 'ST';
     final parts = cleaned.split(RegExp(r'\s+'));
     if (parts.length == 1) {
       return parts.first
@@ -320,7 +320,7 @@ class CommonMethods {
   static Future<bool> showExitDialog(BuildContext context) async {
     return showConfirmDeleteDialog(
       context,
-      title: 'Exit PaisaFlow?',
+      title: 'Exit SpendTrack?',
       message: 'All your financial data remains safely stored offline on this device.',
       confirmLabel: 'Exit',
     );

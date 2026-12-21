@@ -364,7 +364,7 @@ class _TestSmsParserSheetState extends State<TestSmsParserSheet> {
             ),
             SizedBox(height: 4.h),
             appTextView(
-              'Verify PaisaFlow\'s offline regex parser with any Indian bank SMS format.',
+              'Verify SpendTrack\'s offline regex parser with any Indian bank SMS format.',
               fontSize: 12.sp,
               color: AppColor.secondaryText(context),
             ),

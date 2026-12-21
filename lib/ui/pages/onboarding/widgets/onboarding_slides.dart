@@ -47,7 +47,7 @@ class OnboardingWelcomeSlide extends StatelessWidget {
                     ),
                     SizedBox(height: 10.h),
                     appTextView(
-                      'PaisaFlow automatically detects expenses from your bank SMS alerts, organizes categories, and tracks budgets — completely offline on your phone.',
+                      'SpendTrack automatically detects expenses from your bank SMS alerts, organizes categories, and tracks budgets — completely offline on your phone.',
                       fontSize: 13.5.sp,
                       color: AppColor.secondaryText(context),
                       textAlign: TextAlign.center,
@@ -288,7 +288,7 @@ class OnboardingPermissionSlide extends StatelessWidget {
           ),
           SizedBox(height: 6.h),
           appTextView(
-            'Grant read-only SMS access so PaisaFlow can parse transaction alerts locally.',
+            'Grant read-only SMS access so SpendTrack can parse transaction alerts locally.',
             fontSize: 13.sp,
             color: AppColor.secondaryText(context),
             height: 1.45,

@@ -91,6 +91,19 @@ class RestoreBackupFromJson extends SettingsEvent {
   List<Object?> get props => [jsonContent];
 }
 
+class ShareBackupFile extends SettingsEvent {
+  final String filePath;
+
+  const ShareBackupFile(this.filePath);
+
+  @override
+  List<Object?> get props => [filePath];
+}
+
+class PickAndRestoreBackup extends SettingsEvent {
+  const PickAndRestoreBackup();
+}
+
 class DeleteAllAppData extends SettingsEvent {
   final bool reseedSampleData;
 

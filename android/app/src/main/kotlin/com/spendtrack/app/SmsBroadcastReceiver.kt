@@ -1,4 +1,4 @@
-package com.example.paisa_flow
+package com.spendtrack.app
 
 import android.content.BroadcastReceiver
 import android.content.Context

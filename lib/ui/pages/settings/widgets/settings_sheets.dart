@@ -105,6 +105,8 @@ class BackupManagerSheet extends StatefulWidget {
   final VoidCallback onExportCsv;
   final ValueChanged<String> onRestoreFile;
   final ValueChanged<String> onImportJson;
+  final VoidCallback onPickAndRestore;
+  final ValueChanged<String> onShareFile;
 
   const BackupManagerSheet({
     super.key,
@@ -113,6 +115,8 @@ class BackupManagerSheet extends StatefulWidget {
     required this.onExportCsv,
     required this.onRestoreFile,
     required this.onImportJson,
+    required this.onPickAndRestore,
+    required this.onShareFile,
   });
 
   @override
@@ -194,15 +198,30 @@ class _BackupManagerSheetState extends State<BackupManagerSheet> {
               ],
             ),
             SizedBox(height: 12.h),
-            appButton(
-              onPressed: () =>
-                  setState(() => _showJsonImport = !_showJsonImport),
-              label: _showJsonImport
-                  ? 'Hide JSON Import'
-                  : 'Import Backup JSON',
-              icon: Icons.upload_file_outlined,
-              variant: AppButtonVariant.outlined,
-              width: double.infinity,
+            Row(
+              children: [
+                Expanded(
+                  child: appButton(
+                    onPressed: () {
+                      Navigator.of(context).pop();
+                      widget.onPickAndRestore();
+                    },
+                    label: 'Browse & Restore',
+                    icon: Icons.folder_open_rounded,
+                    variant: AppButtonVariant.outlined,
+                  ),
+                ),
+                SizedBox(width: 10.w),
+                Expanded(
+                  child: appButton(
+                    onPressed: () =>
+                        setState(() => _showJsonImport = !_showJsonImport),
+                    label: _showJsonImport ? 'Hide JSON' : 'Paste JSON',
+                    icon: Icons.code_rounded,
+                    variant: AppButtonVariant.outlined,
+                  ),
+                ),
+              ],
             ),
             if (_showJsonImport) ...[
               SizedBox(height: 12.h),
@@ -214,7 +233,7 @@ class _BackupManagerSheetState extends State<BackupManagerSheet> {
                   color: AppColor.primaryText(context),
                 ),
                 decoration: InputDecoration(
-                  hintText: 'Paste PaisaFlow backup JSON payload...',
+                  hintText: 'Paste SpendTrack backup JSON payload...',
                   filled: true,
                   fillColor: AppColor.background(context),
                   border: OutlineInputBorder(
@@ -286,6 +305,18 @@ class _BackupManagerSheetState extends State<BackupManagerSheet> {
                             ],
                           ),
                         ),
+                        IconButton(
+                          onPressed: () => widget.onShareFile(b.filePath),
+                          icon: Icon(
+                            Icons.share_outlined,
+                            size: 18.sp,
+                            color: AppColor.secondaryText(context),
+                          ),
+                          tooltip: 'Share Backup',
+                          constraints: const BoxConstraints(),
+                          padding: EdgeInsets.all(4.w),
+                        ),
+                        SizedBox(width: 6.w),
                         appButton(
                           onPressed: () {
                             Navigator.of(context).pop();
@@ -345,7 +376,7 @@ class PrivacyInfoSheet extends StatelessWidget {
           const OfflinePrivacyBadge(),
           SizedBox(height: 14.h),
           appTextView(
-            '• Zero Internet Access: PaisaFlow omits Android INTERNET permissions and contains zero telemetry, analytics SDKs, or cloud APIs.\n'
+            '• Zero Internet Access: SpendTrack omits Android INTERNET permissions and contains zero telemetry, analytics SDKs, or cloud APIs.\n'
             '• On-Device SMS Engine: Bank messages are parsed locally via deterministic pattern matching.\n'
             '• Sandbox Storage: Your SQLite database lives inside private application storage isolated by Android OS sandboxing.\n'
             '• Full Ownership: Export CSV/JSON backups or wipe all local records anytime.',
@@ -405,7 +436,7 @@ class AboutInfoSheet extends StatelessWidget {
               SizedBox(width: 12.w),
               Expanded(
                 child: appTextView(
-                  'PaisaFlow ${AppConstants.appVersion}',
+                  'SpendTrack ${AppConstants.appVersion}',
                   fontSize: 18.sp,
                   fontWeight: FontWeight.w700,
                   color: AppColor.primaryText(context),
