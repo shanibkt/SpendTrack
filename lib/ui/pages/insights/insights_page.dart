@@ -222,18 +222,6 @@ class _InsightsPageState extends State<InsightsPage> {
                         ),
                         SizedBox(height: 16.h),
 
-                        // Spending Trend Chart
-                        ChartContainer(
-                          title: 'Spending Trend',
-                          subtitle:
-                              'Actual ${_period.name} cash outflow timeline',
-                          child: AnimatedSpendingAreaChart(
-                            points: data.trendSeries,
-                            lineColor: AppColor.electricEmerald,
-                          ),
-                        ),
-                        SizedBox(height: 16.h),
-
                         // Income vs Expenses Comparison
                         ChartContainer(
                           title: 'Income vs Expenses',

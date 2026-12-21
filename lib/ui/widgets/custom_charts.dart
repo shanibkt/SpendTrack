@@ -240,8 +240,8 @@ class _AreaChartPainter extends CustomPainter {
       old.points != points;
 }
 
-/// Animated Income vs Expense grouped bar comparison chart.
-class IncomeExpenseBarChart extends StatelessWidget {
+/// Animated Income vs Expense dual-line area trend comparison chart with tap inspection.
+class IncomeExpenseBarChart extends StatefulWidget {
   final List<DailySpendPoint> points;
   final double height;
 
@@ -252,15 +252,74 @@ class IncomeExpenseBarChart extends StatelessWidget {
   });
 
   @override
+  State<IncomeExpenseBarChart> createState() => _IncomeExpenseBarChartState();
+}
+
+class _IncomeExpenseBarChartState extends State<IncomeExpenseBarChart> {
+  int? _selectedIndex;
+
+  @override
   Widget build(BuildContext context) {
+    if (widget.points.isEmpty) {
+      return SizedBox(
+        height: widget.height.h,
+        child: Center(
+          child: appTextView(
+            'No activity for this window',
+            fontSize: 12.sp,
+            color: AppColor.secondaryText(context),
+          ),
+        ),
+      );
+    }
+
     final disableAnim = MediaQuery.disableAnimationsOf(context);
-    final maxVal = points.fold<double>(
-      100,
-      (prev, p) => math.max(prev, math.max(p.income, p.expense)),
-    );
+    final selectedIdx =
+        _selectedIndex != null && _selectedIndex! < widget.points.length
+        ? _selectedIndex!
+        : widget.points.length - 1;
+    final activePoint = widget.points[selectedIdx];
 
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(
+              child: appTextView(
+                '${activePoint.label} • ${CommonMethods.formatDate(activePoint.date)}',
+                fontSize: 11.5.sp,
+                fontWeight: FontWeight.w500,
+                color: AppColor.secondaryText(context),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            SizedBox(width: 8.w),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                appTextView(
+                  'Inc: ${CommonMethods.formatCurrency(activePoint.income, compact: true)}',
+                  fontSize: 11.sp,
+                  fontWeight: FontWeight.w700,
+                  color: AppColor.electricEmerald,
+                  tabularFigures: true,
+                ),
+                SizedBox(width: 6.w),
+                appTextView(
+                  'Exp: ${CommonMethods.formatCurrency(activePoint.expense, compact: true)}',
+                  fontSize: 11.sp,
+                  fontWeight: FontWeight.w700,
+                  color: AppColor.expenseRed,
+                  tabularFigures: true,
+                ),
+              ],
+            ),
+          ],
+        ),
+        SizedBox(height: 6.h),
         Row(
           children: [
             _LegendDot(color: AppColor.electricEmerald, label: 'Income'),
@@ -268,73 +327,200 @@ class IncomeExpenseBarChart extends StatelessWidget {
             _LegendDot(color: AppColor.expenseRed, label: 'Expenses'),
           ],
         ),
-        SizedBox(height: 14.h),
-        SizedBox(
-          height: height.h,
-          child: TweenAnimationBuilder<double>(
-            tween: Tween<double>(begin: 0, end: 1),
-            duration: disableAnim
-                ? Duration.zero
-                : const Duration(milliseconds: 650),
-            curve: Curves.easeOutCubic,
-            builder: (context, progress, _) {
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: points.map((pt) {
-                  final incH =
-                      ((pt.income / maxVal).clamp(0.0, 1.0)) *
-                      (height.h - 28.h) *
-                      progress;
-                  final expH =
-                      ((pt.expense / maxVal).clamp(0.0, 1.0)) *
-                      (height.h - 28.h) *
-                      progress;
-
-                  return Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Container(
-                              width: 8.w,
-                              height: math.max(4.h, incH),
-                              decoration: BoxDecoration(
-                                color: AppColor.electricEmerald,
-                                borderRadius: BorderRadius.circular(4.r),
-                              ),
-                            ),
-                            SizedBox(width: 3.w),
-                            Container(
-                              width: 8.w,
-                              height: math.max(4.h, expH),
-                              decoration: BoxDecoration(
-                                color: AppColor.expenseRed,
-                                borderRadius: BorderRadius.circular(4.r),
-                              ),
-                            ),
-                          ],
-                        ),
-                        SizedBox(height: 8.h),
-                        appTextView(
-                          pt.label,
-                          fontSize: 10.sp,
-                          fontWeight: FontWeight.w500,
-                          color: AppColor.secondaryText(context),
-                        ),
-                      ],
+        SizedBox(height: 10.h),
+        GestureDetector(
+          onTapDown: (details) => _selectFromOffset(details.localPosition),
+          onHorizontalDragUpdate: (details) =>
+              _selectFromOffset(details.localPosition),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              return TweenAnimationBuilder<double>(
+                tween: Tween<double>(begin: 0, end: 1),
+                duration: disableAnim
+                    ? Duration.zero
+                    : const Duration(milliseconds: 680),
+                curve: Curves.easeOutCubic,
+                builder: (context, progress, _) {
+                  return CustomPaint(
+                    size: Size(constraints.maxWidth, widget.height.h),
+                    painter: _IncomeExpenseAreaChartPainter(
+                      points: widget.points,
+                      progress: progress,
+                      selectedIndex: selectedIdx,
+                      gridColor: AppColor.divider(context),
+                      surfaceColor: AppColor.surface(context),
                     ),
                   );
-                }).toList(),
+                },
               );
             },
           ),
         ),
+        SizedBox(height: 8.h),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: List.generate(widget.points.length, (i) {
+            final isSel = i == selectedIdx;
+            return appTextView(
+              widget.points[i].label,
+              fontSize: 10.sp,
+              fontWeight: isSel ? FontWeight.w700 : FontWeight.w500,
+              color: isSel
+                  ? AppColor.primaryText(context)
+                  : AppColor.secondaryText(context),
+            );
+          }),
+        ),
       ],
     );
   }
+
+  void _selectFromOffset(Offset pos) {
+    final renderBox = context.findRenderObject() as RenderBox?;
+    if (renderBox == null || widget.points.length <= 1) return;
+    final width = renderBox.size.width;
+    if (width <= 0) return;
+    final step = width / (widget.points.length - 1);
+    final idx = (pos.dx / step).round().clamp(0, widget.points.length - 1);
+    if (_selectedIndex != idx) {
+      setState(() => _selectedIndex = idx);
+    }
+  }
+}
+
+class _IncomeExpenseAreaChartPainter extends CustomPainter {
+  final List<DailySpendPoint> points;
+  final double progress;
+  final int selectedIndex;
+  final Color gridColor;
+  final Color surfaceColor;
+
+  _IncomeExpenseAreaChartPainter({
+    required this.points,
+    required this.progress,
+    required this.selectedIndex,
+    required this.gridColor,
+    required this.surfaceColor,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final maxVal = points.fold<double>(
+      100,
+      (prev, e) => math.max(prev, math.max(e.income, e.expense)),
+    );
+    final topPad = 14.0;
+    final bottomPad = 12.0;
+    final chartHeight = size.height - topPad - bottomPad;
+
+    // Subtle horizontal grid lines
+    final gridPaint = Paint()
+      ..color = gridColor.withValues(alpha: 0.7)
+      ..strokeWidth = 1;
+    for (int g = 0; g < 3; g++) {
+      final y = topPad + (chartHeight / 2) * g;
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
+    }
+
+    final incomeCoords = <Offset>[];
+    final expenseCoords = <Offset>[];
+    final stepX = points.length > 1 ? size.width / (points.length - 1) : 0.0;
+
+    for (int i = 0; i < points.length; i++) {
+      final x = points.length == 1 ? size.width / 2 : i * stepX;
+      
+      final incRatio = (points[i].income / maxVal).clamp(0.0, 1.0);
+      final incY = (topPad + chartHeight) - (incRatio * chartHeight * progress);
+      incomeCoords.add(Offset(x, incY));
+
+      final expRatio = (points[i].expense / maxVal).clamp(0.0, 1.0);
+      final expY = (topPad + chartHeight) - (expRatio * chartHeight * progress);
+      expenseCoords.add(Offset(x, expY));
+    }
+
+    if (points.length == 1) {
+      canvas.drawCircle(incomeCoords.first, 5, Paint()..color = AppColor.electricEmerald);
+      canvas.drawCircle(expenseCoords.first, 5, Paint()..color = AppColor.expenseRed);
+      return;
+    }
+
+    // Draw Income Area & Line
+    _drawAreaAndLine(canvas, size, incomeCoords, AppColor.electricEmerald, topPad, chartHeight);
+    
+    // Draw Expense Area & Line
+    _drawAreaAndLine(canvas, size, expenseCoords, AppColor.expenseRed, topPad, chartHeight);
+
+    // Selected indicator vertical guideline & highlight nodes
+    if (selectedIndex >= 0 && selectedIndex < incomeCoords.length) {
+      final incSel = incomeCoords[selectedIndex];
+      final expSel = expenseCoords[selectedIndex];
+
+      canvas.drawLine(
+        Offset(incSel.dx, topPad),
+        Offset(incSel.dx, topPad + chartHeight),
+        Paint()
+          ..color = AppColor.electricEmerald.withValues(alpha: 0.35)
+          ..strokeWidth = 1.2,
+      );
+
+      // Income node
+      canvas.drawCircle(incSel, 6, Paint()..color = AppColor.electricEmerald);
+      canvas.drawCircle(incSel, 3, Paint()..color = surfaceColor);
+
+      // Expense node
+      canvas.drawCircle(expSel, 6, Paint()..color = AppColor.expenseRed);
+      canvas.drawCircle(expSel, 3, Paint()..color = surfaceColor);
+    }
+  }
+
+  void _drawAreaAndLine(
+    Canvas canvas,
+    Size size,
+    List<Offset> coords,
+    Color color,
+    double topPad,
+    double chartHeight,
+  ) {
+    if (coords.isEmpty) return;
+
+    final linePath = Path()..moveTo(coords.first.dx, coords.first.dy);
+    for (int i = 0; i < coords.length - 1; i++) {
+      final p0 = coords[i];
+      final p1 = coords[i + 1];
+      final ctrlX = (p0.dx + p1.dx) / 2;
+      linePath.cubicTo(ctrlX, p0.dy, ctrlX, p1.dy, p1.dx, p1.dy);
+    }
+
+    final fillPath = Path.from(linePath)
+      ..lineTo(coords.last.dx, topPad + chartHeight)
+      ..lineTo(coords.first.dx, topPad + chartHeight)
+      ..close();
+
+    final fillPaint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          color.withValues(alpha: 0.22),
+          color.withValues(alpha: 0.01),
+        ],
+      ).createShader(Rect.fromLTWH(0, topPad, size.width, chartHeight));
+
+    canvas.drawPath(fillPath, fillPaint);
+
+    final strokePaint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.6
+      ..strokeCap = StrokeCap.round;
+    canvas.drawPath(linePath, strokePaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _IncomeExpenseAreaChartPainter old) =>
+      old.progress != progress ||
+      old.selectedIndex != selectedIndex ||
+      old.points != points;
 }
 
 class _LegendDot extends StatelessWidget {

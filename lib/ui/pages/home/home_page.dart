@@ -177,21 +177,10 @@ class _HomePageState extends State<HomePage> {
                   _buildSummaryGrid(context, summary),
                   SizedBox(height: 16.h),
 
-                  // Weekly Spending Area Chart
-                  ChartContainer(
-                    title: 'Weekly Spending Trend',
-                    subtitle: 'Tap or drag across days to inspect',
-                    child: AnimatedSpendingAreaChart(
-                      points: summary.weeklySeries,
-                      lineColor: AppColor.premiumBlue,
-                    ),
-                  ),
-                  SizedBox(height: 16.h),
-
                   // Income vs Expense Comparison
                   ChartContainer(
                     title: 'Income vs Expenses',
-                    subtitle: '7-day cashflow rhythm',
+                    subtitle: '7-day cashflow summary',
                     child: IncomeExpenseBarChart(points: summary.weeklySeries),
                   ),
                   SizedBox(height: 16.h),
