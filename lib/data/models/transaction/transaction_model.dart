@@ -174,6 +174,7 @@ class TransactionFilter extends Equatable {
   final String categoryName; // All or specific
   final String accountMask; // All or specific
   final String detectionSource; // all | sms | manual
+  final String datePreset; // all | this_month | last_month | last_7_days | last_30_days | custom
   final DateTime? startDate;
   final DateTime? endDate;
 
@@ -183,14 +184,58 @@ class TransactionFilter extends Equatable {
     this.categoryName = 'All',
     this.accountMask = 'All',
     this.detectionSource = 'all',
+    this.datePreset = 'this_month',
     this.startDate,
     this.endDate,
   });
+
+  static TransactionFilter thisMonth() => withPreset('this_month');
+
+  static TransactionFilter withPreset(String preset, {TransactionFilter? base}) {
+    final now = DateTime.now();
+    DateTime? start;
+    DateTime? end;
+
+    switch (preset) {
+      case 'this_month':
+        start = DateTime(now.year, now.month, 1);
+        end = DateTime(now.year, now.month + 1, 0, 23, 59, 59);
+        break;
+      case 'last_month':
+        final prev = now.month == 1 ? DateTime(now.year - 1, 12, 1) : DateTime(now.year, now.month - 1, 1);
+        start = DateTime(prev.year, prev.month, 1);
+        end = DateTime(prev.year, prev.month + 1, 0, 23, 59, 59);
+        break;
+      case 'last_7_days':
+        start = now.subtract(const Duration(days: 7));
+        end = now;
+        break;
+      case 'last_30_days':
+        start = now.subtract(const Duration(days: 30));
+        end = now;
+        break;
+      case 'all':
+        start = null;
+        end = null;
+        break;
+      case 'custom':
+        start = base?.startDate;
+        end = base?.endDate;
+        break;
+    }
+
+    return (base ?? const TransactionFilter()).copyWith(
+      datePreset: preset,
+      startDate: start,
+      endDate: end,
+    );
+  }
 
   bool get hasAdvancedFilters =>
       categoryName != 'All' ||
       accountMask != 'All' ||
       detectionSource != 'all' ||
+      datePreset != 'this_month' ||
       startDate != null ||
       endDate != null;
 
@@ -200,6 +245,7 @@ class TransactionFilter extends Equatable {
     String? categoryName,
     String? accountMask,
     String? detectionSource,
+    String? datePreset,
     DateTime? startDate,
     DateTime? endDate,
     bool clearDateRange = false,
@@ -210,6 +256,7 @@ class TransactionFilter extends Equatable {
       categoryName: categoryName ?? this.categoryName,
       accountMask: accountMask ?? this.accountMask,
       detectionSource: detectionSource ?? this.detectionSource,
+      datePreset: datePreset ?? this.datePreset,
       startDate: clearDateRange ? null : (startDate ?? this.startDate),
       endDate: clearDateRange ? null : (endDate ?? this.endDate),
     );
@@ -222,6 +269,7 @@ class TransactionFilter extends Equatable {
     categoryName,
     accountMask,
     detectionSource,
+    datePreset,
     startDate,
     endDate,
   ];

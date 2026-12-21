@@ -37,7 +37,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
   final FocusNode _searchFocusNode = FocusNode();
   Timer? _debounce;
 
-  TransactionFilter _filter = const TransactionFilter();
+  TransactionFilter _filter = TransactionFilter.thisMonth();
   bool _showSearchBar = false;
 
   @override

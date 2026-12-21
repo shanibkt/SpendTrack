@@ -68,7 +68,7 @@ class InsightsLocalService {
           break;
         case InsightsPeriod.yearly:
           periodStart = yearStart;
-          daySpan = now.difference(yearStart).inDays + 1;
+          daySpan = DateTime(now.year, 12, 31).difference(yearStart).inDays + 1;
           break;
       }
 
@@ -271,9 +271,9 @@ class InsightsLocalService {
     final points = <DailySpendPoint>[];
 
     if (period == InsightsPeriod.yearly) {
-      // Last 6 months up to current month
-      for (int i = 5; i >= 0; i--) {
-        final m = DateTime(now.year, now.month - i, 1);
+      // All 12 months of the year (Jan to Dec)
+      for (int mNum = 1; mNum <= 12; mNum++) {
+        final m = DateTime(now.year, mNum, 1);
         final key = '${m.year}-${m.month.toString().padLeft(2, '0')}';
         final rows = await db.rawQuery(
           '''

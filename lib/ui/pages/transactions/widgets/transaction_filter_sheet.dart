@@ -29,6 +29,7 @@ class _TransactionFilterSheetState extends State<TransactionFilterSheet> {
   late String _categoryName;
   late String _accountMask;
   late String _detectionSource;
+  late String _datePreset;
   DateTime? _startDate;
   DateTime? _endDate;
 
@@ -38,6 +39,7 @@ class _TransactionFilterSheetState extends State<TransactionFilterSheet> {
     _categoryName = widget.currentFilter.categoryName;
     _accountMask = widget.currentFilter.accountMask;
     _detectionSource = widget.currentFilter.detectionSource;
+    _datePreset = widget.currentFilter.datePreset;
     _startDate = widget.currentFilter.startDate;
     _endDate = widget.currentFilter.endDate;
   }
@@ -54,6 +56,7 @@ class _TransactionFilterSheetState extends State<TransactionFilterSheet> {
     );
     if (range != null) {
       setState(() {
+        _datePreset = 'custom';
         _startDate = range.start;
         _endDate = range.end;
       });
@@ -99,8 +102,10 @@ class _TransactionFilterSheetState extends State<TransactionFilterSheet> {
                       _categoryName = 'All';
                       _accountMask = 'All';
                       _detectionSource = 'all';
-                      _startDate = null;
-                      _endDate = null;
+                      final defaultFilter = TransactionFilter.thisMonth();
+                      _datePreset = defaultFilter.datePreset;
+                      _startDate = defaultFilter.startDate;
+                      _endDate = defaultFilter.endDate;
                     });
                   },
                   label: 'Reset',
@@ -120,48 +125,67 @@ class _TransactionFilterSheetState extends State<TransactionFilterSheet> {
               color: AppColor.primaryText(context),
             ),
             SizedBox(height: 8.h),
-            appButton(
-              onPressed: _pickDateRange,
-              variant: AppButtonVariant.container,
-              width: double.infinity,
-              padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 12.h),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.date_range_rounded,
-                    size: 18.sp,
-                    color: AppColor.premiumBlue,
-                  ),
-                  SizedBox(width: 10.w),
-                  Expanded(
-                    child: appTextView(
-                      (_startDate != null && _endDate != null)
-                          ? '${CommonMethods.formatDate(_startDate!)} — ${CommonMethods.formatDate(_endDate!)}'
-                          : 'Any date range',
-                      fontSize: 13.sp,
-                      fontWeight: FontWeight.w500,
-                      color: AppColor.primaryText(context),
+            Wrap(
+              spacing: 8.w,
+              runSpacing: 8.h,
+              children: [
+                ('this_month', 'This Month'),
+                ('last_month', 'Last Month'),
+                ('last_7_days', 'Last 7 Days'),
+                ('last_30_days', 'Last 30 Days'),
+                ('all', 'All'),
+                ('custom', 'Custom'),
+              ].map((entry) {
+                final isSelected = _datePreset == entry.$1;
+                return appButton(
+                  onPressed: () {
+                    if (entry.$1 == 'custom') {
+                      setState(() => _datePreset = 'custom');
+                      _pickDateRange();
+                    } else {
+                      final f = TransactionFilter.withPreset(entry.$1);
+                      setState(() {
+                        _datePreset = entry.$1;
+                        _startDate = f.startDate;
+                        _endDate = f.endDate;
+                      });
+                    }
+                  },
+                  label: entry.$2,
+                  variant: AppButtonVariant.chip,
+                  isSelected: isSelected,
+                );
+              }).toList(),
+            ),
+            if (_datePreset == 'custom') ...[
+              SizedBox(height: 8.h),
+              appButton(
+                onPressed: _pickDateRange,
+                variant: AppButtonVariant.container,
+                width: double.infinity,
+                padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 12.h),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.date_range_rounded,
+                      size: 18.sp,
+                      color: AppColor.premiumBlue,
                     ),
-                  ),
-                  if (_startDate != null)
-                    appButton(
-                      onPressed: () => setState(() {
-                        _startDate = null;
-                        _endDate = null;
-                      }),
-                      variant: AppButtonVariant.ghost,
-                      width: 28.w,
-                      height: 28.w,
-                      padding: EdgeInsets.zero,
-                      child: Icon(
-                        Icons.close_rounded,
-                        size: 16.sp,
-                        color: AppColor.secondaryText(context),
+                    SizedBox(width: 10.w),
+                    Expanded(
+                      child: appTextView(
+                        (_startDate != null && _endDate != null)
+                            ? '${CommonMethods.formatDate(_startDate!)} — ${CommonMethods.formatDate(_endDate!)}'
+                            : 'Select custom date range',
+                        fontSize: 13.sp,
+                        fontWeight: FontWeight.w500,
+                        color: AppColor.primaryText(context),
                       ),
                     ),
-                ],
+                  ],
+                ),
               ),
-            ),
+            ],
             SizedBox(height: 16.h),
 
             // Detection Source
@@ -247,9 +271,10 @@ class _TransactionFilterSheetState extends State<TransactionFilterSheet> {
                     categoryName: _categoryName,
                     accountMask: _accountMask,
                     detectionSource: _detectionSource,
+                    datePreset: _datePreset,
                     startDate: _startDate,
                     endDate: _endDate,
-                    clearDateRange: _startDate == null,
+                    clearDateRange: _datePreset == 'all',
                   ),
                 );
               },
