@@ -7,13 +7,12 @@ import '../../../data/models/transaction/transaction_model.dart';
 import '../../../util/app_color.dart';
 import '../../../util/app_constants.dart';
 import '../../../util/common_methods.dart';
-import '../../../util/money_math.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_header.dart';
 import '../../widgets/app_text_view.dart';
 import '../../widgets/category_icon_badge.dart';
+import '../categories/widgets/category_editor_sheet.dart';
 import 'bloc/add_expense_bloc.dart';
-import 'widgets/custom_numeric_keypad.dart';
 
 class AddExpensePage extends StatefulWidget {
   const AddExpensePage({super.key});
@@ -23,10 +22,9 @@ class AddExpensePage extends StatefulWidget {
 }
 
 class _AddExpensePageState extends State<AddExpensePage> {
-  final TextEditingController _merchantCtrl = TextEditingController();
+  final TextEditingController _amountCtrl = TextEditingController();
   final TextEditingController _notesCtrl = TextEditingController();
 
-  String _expression = '';
   String _type = AppConstants.typeExpense;
   String _selectedCategoryName = 'Food & Dining';
   int? _selectedCategoryId;
@@ -41,84 +39,39 @@ class _AddExpensePageState extends State<AddExpensePage> {
 
   @override
   void dispose() {
-    _merchantCtrl.dispose();
+    _amountCtrl.dispose();
     _notesCtrl.dispose();
     super.dispose();
   }
 
-  double _evaluateExpression(String expr) {
-    if (expr.isEmpty) return 0;
-    final sanitized = expr.replaceAll(' ', '');
-    final tokens = <String>[];
-    final buffer = StringBuffer();
-    for (int i = 0; i < sanitized.length; i++) {
-      final ch = sanitized[i];
-      if ((ch == '+' || ch == '-') && buffer.isNotEmpty) {
-        tokens.add(buffer.toString());
-        tokens.add(ch);
-        buffer.clear();
-      } else {
-        buffer.write(ch);
-      }
-    }
-    if (buffer.isNotEmpty) tokens.add(buffer.toString());
-    if (tokens.isEmpty) return 0;
-
-    int resultPaise = MoneyMath.toPaise(double.tryParse(tokens.first) ?? 0);
-    for (int i = 1; i + 1 < tokens.length; i += 2) {
-      final op = tokens[i];
-      final valPaise = MoneyMath.toPaise(double.tryParse(tokens[i + 1]) ?? 0);
-      if (op == '+') resultPaise += valPaise;
-      if (op == '-') resultPaise -= valPaise;
-    }
-    return resultPaise <= 0 ? 0 : MoneyMath.fromPaise(resultPaise);
-  }
-
-  void _onKeyTap(String key) {
+  Future<void> _openCategoryEditor() async {
+    final res = await showModalBottomSheet<CategoryModel>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => const CategoryEditorSheet(),
+    );
+    if (res == null || !mounted) return;
+    context.read<AddExpenseBloc>().add(CreateNewCategory(res));
     setState(() {
-      if ((key == '+' || key == '-') &&
-          (_expression.isEmpty ||
-              _expression.endsWith('+') ||
-              _expression.endsWith('-'))) {
-        return;
-      }
-      final parts = _expression.split(RegExp(r'[+-]'));
-      final currentTerm = parts.last;
-      if (key == '.') {
-        if (currentTerm.contains('.')) return;
-        if (currentTerm.isEmpty) {
-          _expression += '0.';
-          return;
-        }
-      } else if (key != '+' && key != '-' && currentTerm.contains('.')) {
-        final decimals = currentTerm.split('.').last;
-        if (decimals.length + key.length > 2) return;
-      }
-      if (_expression.length >= 16) return;
-      _expression += key;
-    });
-  }
-
-  void _onBackspace() {
-    if (_expression.isEmpty) return;
-    setState(() {
-      _expression = _expression.substring(0, _expression.length - 1);
+      _selectedCategoryName = res.name;
+      _selectedCategoryId = res.id;
     });
   }
 
   void _saveTransaction(List<CategoryModel> categories) {
-    final amount = _evaluateExpression(_expression);
+    final amount = double.tryParse(_amountCtrl.text.trim()) ?? 0;
     if (amount <= 0) {
       CommonMethods.showAppSnackBar(
         context,
-        'Enter an amount greater than ₹0',
+        'Please enter a valid amount greater than ₹0',
         isError: true,
       );
       return;
     }
-    final merchant = _merchantCtrl.text.trim().isEmpty
+    final merchant = _notesCtrl.text.trim().isEmpty
         ? _selectedCategoryName
-        : _merchantCtrl.text.trim();
+        : _notesCtrl.text.trim();
 
     final chosenCat = categories.firstWhere(
       (c) => c.name == _selectedCategoryName,
@@ -152,9 +105,6 @@ class _AddExpensePageState extends State<AddExpensePage> {
 
   @override
   Widget build(BuildContext context) {
-    final computed = _evaluateExpression(_expression);
-    final hasOperator = _expression.contains('+') || _expression.contains('-');
-
     return Scaffold(
       backgroundColor: AppColor.background(context),
       body: SafeArea(
@@ -181,267 +131,291 @@ class _AddExpensePageState extends State<AddExpensePage> {
               children: [
                 AppHeader(
                   title: 'Add Transaction',
-                  subtitle: 'Saved locally on device',
+                  subtitle: 'Record manual expense or income',
                   showBack: true,
                 ),
                 Expanded(
                   child: SingleChildScrollView(
                     physics: const BouncingScrollPhysics(),
-                    padding: EdgeInsets.fromLTRB(16.w, 6.h, 16.w, 16.h),
+                    padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 24.h),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // Type Selector
-                        Row(
-                          children:
-                              [
-                                (AppConstants.typeExpense, 'Expense'),
-                                (AppConstants.typeIncome, 'Income'),
-                                (AppConstants.typeTransfer, 'Transfer'),
-                                (AppConstants.typeRefund, 'Refund'),
-                              ].map((t) {
-                                return Expanded(
-                                  child: Padding(
-                                    padding: EdgeInsets.symmetric(
-                                      horizontal: 3.w,
-                                    ),
-                                    child: appButton(
-                                      onPressed: () =>
-                                          setState(() => _type = t.$1),
-                                      label: t.$2,
-                                      variant: AppButtonVariant.chip,
-                                      isSelected: _type == t.$1,
+                        // Type Selector Header Card
+                        Container(
+                          padding: EdgeInsets.all(4.w),
+                          decoration: BoxDecoration(
+                            color: AppColor.surface(context),
+                            borderRadius: BorderRadius.circular(16.r),
+                            border: Border.all(color: AppColor.divider(context)),
+                          ),
+                          child: Row(
+                            children:
+                                [
+                                  (AppConstants.typeExpense, 'Expense'),
+                                  (AppConstants.typeIncome, 'Income'),
+                                  (AppConstants.typeTransfer, 'Transfer'),
+                                  (AppConstants.typeRefund, 'Refund'),
+                                ].map((t) {
+                                  final isSel = _type == t.$1;
+                                  return Expanded(
+                                    child: Padding(
                                       padding: EdgeInsets.symmetric(
-                                        horizontal: 4.w,
+                                        horizontal: 2.w,
+                                      ),
+                                      child: appButton(
+                                        onPressed: () =>
+                                            setState(() => _type = t.$1),
+                                        label: t.$2,
+                                        variant: AppButtonVariant.chip,
+                                        isSelected: isSel,
+                                        padding: EdgeInsets.symmetric(
+                                          vertical: 10.h,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                );
-                              }).toList(),
-                        ),
-                        SizedBox(height: 14.h),
-
-                        // Large Amount Display Card
-                        Container(
-                          width: double.infinity,
-                          padding: EdgeInsets.symmetric(
-                            horizontal: 20.w,
-                            vertical: 18.h,
+                                  );
+                                }).toList(),
                           ),
+                        ),
+                        SizedBox(height: 16.h),
+
+                        // Amount Card
+                        Container(
+                          padding: EdgeInsets.all(20.w),
                           decoration: BoxDecoration(
                             gradient: const LinearGradient(
                               colors: [
                                 AppColor.midnightNavy,
                                 Color(0xFF192949),
                               ],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
                             ),
-                            borderRadius: BorderRadius.circular(22.r),
+                            borderRadius: BorderRadius.circular(20.r),
+                            boxShadow: [
+                              BoxShadow(
+                                color: AppColor.midnightNavy.withValues(
+                                  alpha: 0.15,
+                                ),
+                                blurRadius: 12,
+                                offset: const Offset(0, 6),
+                              ),
+                            ],
                           ),
                           child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               appTextView(
-                                'Amount (INR)',
-                                fontSize: 11.5.sp,
+                                'AMOUNT',
+                                fontSize: 11.sp,
+                                fontWeight: FontWeight.w700,
                                 color: Colors.white70,
                               ),
-                              SizedBox(height: 6.h),
-                              appTextView(
-                                _expression.isEmpty
-                                    ? '₹0'
-                                    : CommonMethods.formatCurrency(
-                                        computed,
-                                        showDecimal: computed % 1 != 0,
-                                      ),
-                                fontSize: 34.sp,
-                                fontWeight: FontWeight.w700,
-                                color: Colors.white,
-                                tabularFigures: true,
-                              ),
-                              if (hasOperator) ...[
-                                SizedBox(height: 4.h),
-                                appTextView(
-                                  'Expression: $_expression',
-                                  fontSize: 11.5.sp,
-                                  color: AppColor.electricEmerald,
+                              SizedBox(height: 8.h),
+                              TextField(
+                                controller: _amountCtrl,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                      decimal: true,
+                                    ),
+                                style: TextStyle(
+                                  fontSize: 32.sp,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.white,
                                 ),
-                              ],
+                                decoration: InputDecoration(
+                                  hintText: '0.00',
+                                  hintStyle: TextStyle(
+                                    fontSize: 32.sp,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white30,
+                                  ),
+                                  prefixText: '₹ ',
+                                  prefixStyle: TextStyle(
+                                    fontSize: 32.sp,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColor.electricEmerald,
+                                  ),
+                                  border: InputBorder.none,
+                                  enabledBorder: InputBorder.none,
+                                  focusedBorder: InputBorder.none,
+                                  contentPadding: EdgeInsets.zero,
+                                ),
+                              ),
                             ],
                           ),
                         ),
-                        SizedBox(height: 12.h),
+                        SizedBox(height: 16.h),
 
-                        // Custom Calculator Keypad
-                        CustomNumericKeypad(
-                          onKeyTap: _onKeyTap,
-                          onBackspace: _onBackspace,
-                          onClear: () => setState(() => _expression = ''),
-                          onEvaluate: () {
-                            setState(() {
-                              _expression = computed > 0
-                                  ? computed.toStringAsFixed(
-                                      computed % 1 == 0 ? 0 : 2,
-                                    )
-                                  : '';
-                            });
-                          },
-                        ),
-                        SizedBox(height: 14.h),
-
-                        // Merchant Input
-                        TextField(
-                          controller: _merchantCtrl,
-                          style: TextStyle(
-                            fontSize: 13.5.sp,
-                            fontWeight: FontWeight.w500,
-                            color: AppColor.primaryText(context),
-                          ),
-                          decoration: InputDecoration(
-                            labelText: 'Merchant or Description',
-                            hintText: 'e.g., Swiggy, Metro Card, Pharmacy',
-                            prefixIcon: Icon(
-                              Icons.storefront_rounded,
-                              size: 19.sp,
-                              color: AppColor.premiumBlue,
+                        // Categories Section (Space-efficient Wrap)
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            _sectionTitle('Category'),
+                            appButton(
+                              onPressed: _openCategoryEditor,
+                              label: 'Add Category',
+                              icon: Icons.add_rounded,
+                              variant: AppButtonVariant.secondary,
+                              height: 30.h,
+                              padding: EdgeInsets.symmetric(horizontal: 10.w),
+                              fontSize: 11.sp,
                             ),
-                            filled: true,
-                            fillColor: AppColor.surface(context),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(14.r),
-                              borderSide: BorderSide(
-                                color: AppColor.divider(context),
-                              ),
-                            ),
-                            enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(14.r),
-                              borderSide: BorderSide(
-                                color: AppColor.divider(context),
-                              ),
-                            ),
-                          ),
-                        ),
-                        SizedBox(height: 14.h),
-
-                        // Categories Horizontal Selector
-                        appTextView(
-                          'Category',
-                          fontSize: 13.sp,
-                          fontWeight: FontWeight.w600,
-                          color: AppColor.primaryText(context),
+                          ],
                         ),
                         SizedBox(height: 8.h),
-                        SizedBox(
-                          height: 84.h,
-                          child: ListView.separated(
-                            scrollDirection: Axis.horizontal,
-                            itemCount: categories.length,
-                            separatorBuilder: (_, _) => SizedBox(width: 8.w),
-                            itemBuilder: (_, i) {
-                              final cat = categories[i];
-                              final isSel = cat.name == _selectedCategoryName;
-                              final accent = CommonMethods.colorFromHex(
-                                cat.colorHex,
-                              );
-                              return appButton(
-                                onPressed: () => setState(() {
-                                  _selectedCategoryName = cat.name;
-                                  _selectedCategoryId = cat.id;
-                                }),
-                                variant: AppButtonVariant.container,
-                                width: 82.w,
-                                padding: EdgeInsets.all(8.w),
-                                borderRadius: 16.r,
-                                borderColor: isSel
-                                    ? accent
-                                    : AppColor.divider(context),
-                                backgroundColor: isSel
-                                    ? accent.withValues(alpha: 0.12)
-                                    : AppColor.surface(context),
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    CategoryIconBadge(
-                                      iconKey: cat.iconKey,
-                                      colorHex: cat.colorHex,
-                                      size: 34,
-                                      iconSize: 17,
+                        Container(
+                          width: double.infinity,
+                          padding: EdgeInsets.all(10.w),
+                          decoration: BoxDecoration(
+                            color: AppColor.surface(context),
+                            borderRadius: BorderRadius.circular(16.r),
+                            border: Border.all(color: AppColor.divider(context)),
+                          ),
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(maxHeight: 200.h),
+                            child: SingleChildScrollView(
+                              physics: const BouncingScrollPhysics(),
+                              child: Wrap(
+                                spacing: 8.w,
+                                runSpacing: 8.h,
+                                children: categories.map((cat) {
+                                  final isSel =
+                                      cat.name == _selectedCategoryName;
+                                  final accent = CommonMethods.colorFromHex(
+                                    cat.colorHex,
+                                  );
+                                  return appButton(
+                                    onPressed: () => setState(() {
+                                      _selectedCategoryName = cat.name;
+                                      _selectedCategoryId = cat.id;
+                                    }),
+                                    variant: AppButtonVariant.container,
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: 10.w,
+                                      vertical: 6.h,
                                     ),
-                                    SizedBox(height: 5.h),
-                                    appTextView(
-                                      cat.name,
-                                      fontSize: 10.5.sp,
-                                      fontWeight: isSel
-                                          ? FontWeight.w700
-                                          : FontWeight.w500,
-                                      color: AppColor.primaryText(context),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
+                                    borderRadius: 12.r,
+                                    borderColor: isSel
+                                        ? accent
+                                        : AppColor.divider(context),
+                                    backgroundColor: isSel
+                                        ? accent.withValues(alpha: 0.12)
+                                        : AppColor.background(context),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        CategoryIconBadge(
+                                          iconKey: cat.iconKey,
+                                          colorHex: cat.colorHex,
+                                          size: 24,
+                                          iconSize: 13,
+                                        ),
+                                        SizedBox(width: 6.w),
+                                        appTextView(
+                                          cat.name,
+                                          fontSize: 11.sp,
+                                          fontWeight: isSel
+                                              ? FontWeight.w700
+                                              : FontWeight.w500,
+                                          color: AppColor.primaryText(context),
+                                        ),
+                                      ],
                                     ),
-                                  ],
-                                ),
-                              );
-                            },
+                                  );
+                                }).toList(),
+                              ),
+                            ),
                           ),
                         ),
-                        SizedBox(height: 14.h),
+                        SizedBox(height: 16.h),
 
-                        // Date & Payment Method
+                        // Date & Payment Method Row
                         Row(
                           children: [
                             Expanded(
-                              child: appButton(
-                                onPressed: () async {
-                                  final picked = await showDatePicker(
-                                    context: context,
-                                    initialDate: _selectedDate,
-                                    firstDate: DateTime(2020),
-                                    lastDate: DateTime.now(),
-                                  );
-                                  if (picked != null) {
-                                    setState(() {
-                                      _selectedDate = DateTime(
-                                        picked.year,
-                                        picked.month,
-                                        picked.day,
-                                        _selectedDate.hour,
-                                        _selectedDate.minute,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  _sectionTitle('Date & Time'),
+                                  SizedBox(height: 8.h),
+                                  appButton(
+                                    onPressed: () async {
+                                      final pickedDate = await showDatePicker(
+                                        context: context,
+                                        initialDate: _selectedDate,
+                                        firstDate: DateTime(2020),
+                                        lastDate: DateTime.now(),
                                       );
-                                    });
-                                  }
-                                },
-                                variant: AppButtonVariant.container,
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: 12.w,
-                                  vertical: 12.h,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      Icons.calendar_today_rounded,
-                                      size: 16.sp,
-                                      color: AppColor.premiumBlue,
+                                      if (pickedDate != null && context.mounted) {
+                                        final pickedTime = await showTimePicker(
+                                          context: context,
+                                          initialTime: TimeOfDay.fromDateTime(
+                                            _selectedDate,
+                                          ),
+                                        );
+                                        if (pickedTime != null) {
+                                          setState(() {
+                                            _selectedDate = DateTime(
+                                              pickedDate.year,
+                                              pickedDate.month,
+                                              pickedDate.day,
+                                              pickedTime.hour,
+                                              pickedTime.minute,
+                                            );
+                                          });
+                                        } else {
+                                          setState(() {
+                                            _selectedDate = DateTime(
+                                              pickedDate.year,
+                                              pickedDate.month,
+                                              pickedDate.day,
+                                              _selectedDate.hour,
+                                              _selectedDate.minute,
+                                            );
+                                          });
+                                        }
+                                      }
+                                    },
+                                    variant: AppButtonVariant.container,
+                                    width: double.infinity,
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: 14.w,
+                                      vertical: 14.h,
                                     ),
-                                    SizedBox(width: 8.w),
-                                    Expanded(
-                                      child: appTextView(
-                                        CommonMethods.formatDate(_selectedDate),
-                                        fontSize: 12.5.sp,
-                                        fontWeight: FontWeight.w600,
-                                        color: AppColor.primaryText(context),
-                                      ),
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          Icons.schedule_rounded,
+                                          size: 18.sp,
+                                          color: AppColor.premiumBlue,
+                                        ),
+                                        SizedBox(width: 10.w),
+                                        Expanded(
+                                          child: appTextView(
+                                            CommonMethods.formatDateTime(
+                                              _selectedDate,
+                                            ),
+                                            fontSize: 13.sp,
+                                            fontWeight: FontWeight.w600,
+                                            color: AppColor.primaryText(
+                                              context,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                  ],
-                                ),
+                                  ),
+                                ],
                               ),
                             ),
                           ],
                         ),
-                        SizedBox(height: 12.h),
-                        appTextView(
-                          'Payment Method',
-                          fontSize: 13.sp,
-                          fontWeight: FontWeight.w600,
-                          color: AppColor.primaryText(context),
-                        ),
+                        SizedBox(height: 16.h),
+
+                        // Payment Method
+                        _sectionTitle('Payment Method'),
                         SizedBox(height: 8.h),
                         Wrap(
                           spacing: 8.w,
@@ -456,16 +430,20 @@ class _AddExpensePageState extends State<AddExpensePage> {
                             );
                           }).toList(),
                         ),
-                        SizedBox(height: 12.h),
+                        SizedBox(height: 16.h),
+
+                        // Notes
+                        _sectionTitle('Notes (Optional)'),
+                        SizedBox(height: 8.h),
                         TextField(
                           controller: _notesCtrl,
                           maxLines: 2,
                           style: TextStyle(
-                            fontSize: 13.sp,
+                            fontSize: 13.5.sp,
                             color: AppColor.primaryText(context),
                           ),
                           decoration: InputDecoration(
-                            labelText: 'Notes (Optional)',
+                            hintText: 'Add any extra details or reference notes...',
                             filled: true,
                             fillColor: AppColor.surface(context),
                             border: OutlineInputBorder(
@@ -480,15 +458,25 @@ class _AddExpensePageState extends State<AddExpensePage> {
                                 color: AppColor.divider(context),
                               ),
                             ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14.r),
+                              borderSide: BorderSide(
+                                color: AppColor.premiumBlue,
+                                width: 1.5,
+                              ),
+                            ),
                           ),
                         ),
-                        SizedBox(height: 18.h),
+                        SizedBox(height: 24.h),
+
+                        // Save Button
                         appButton(
                           onPressed: () => _saveTransaction(categories),
                           label: 'Save Transaction',
                           icon: Icons.check_circle_outline_rounded,
                           isLoading: isSaving,
                           width: double.infinity,
+                          padding: EdgeInsets.symmetric(vertical: 14.h),
                         ),
                       ],
                     ),
@@ -499,6 +487,15 @@ class _AddExpensePageState extends State<AddExpensePage> {
           },
         ),
       ),
+    );
+  }
+
+  Widget _sectionTitle(String title) {
+    return appTextView(
+      title,
+      fontSize: 13.sp,
+      fontWeight: FontWeight.w600,
+      color: AppColor.primaryText(context),
     );
   }
 }

@@ -51,5 +51,17 @@ class AddExpenseBloc extends Bloc<AddExpenseEvent, AddExpenseState> {
         emit(const AddExpenseError('Unable to save transaction'));
       }
     });
+
+    on<CreateNewCategory>((event, emit) async {
+      try {
+        await _categoryService.createCategory(event.category);
+        final categories = await _categoryService.fetchCategories();
+        emit(AddExpenseReady(categories));
+      } on LocalException catch (e) {
+        emit(AddExpenseError(e.message));
+      } catch (_) {
+        emit(const AddExpenseError('Unable to create category'));
+      }
+    });
   }
 }

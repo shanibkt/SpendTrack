@@ -19,3 +19,13 @@ class SaveManualTransaction extends AddExpenseEvent {
   @override
   List<Object?> get props => [transaction];
 }
+
+class CreateNewCategory extends AddExpenseEvent {
+  final CategoryModel category;
+
+  const CreateNewCategory(this.category);
+
+  @override
+  List<Object?> get props => [category];
+}
+

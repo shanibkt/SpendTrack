@@ -2,7 +2,6 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../util/app_color.dart';
-import 'app_button.dart';
 import 'app_text_view.dart';
 
 class AppBottomNavItem {
@@ -59,10 +58,10 @@ class AppBottomNav extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = AppColor.isDark(context);
     final disableAnim = MediaQuery.disableAnimationsOf(context);
-    final activeBg = isDark
+    final activeColor = isDark ? AppColor.electricEmerald : AppColor.emeraldDark;
+    final pillColor = isDark
         ? AppColor.electricEmerald.withValues(alpha: 0.16)
-        : AppColor.softMint;
-    final activeFg = isDark ? AppColor.electricEmerald : AppColor.emeraldDark;
+        : AppColor.emeraldDark.withValues(alpha: 0.1);
 
     return Container(
       decoration: BoxDecoration(
@@ -81,70 +80,102 @@ class AppBottomNav extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 8.h),
-          child: Row(
-            children: List.generate(items.length, (index) {
-              final item = items[index];
-              final isSelected = index == currentIndex;
-              return Expanded(
-                child: appButton(
-                  onPressed: () => onTap(index),
-                  variant: AppButtonVariant.ghost,
-                  padding: EdgeInsets.symmetric(vertical: 4.h, horizontal: 2.w),
-                  height: null,
-                  borderRadius: 16.r,
-                  backgroundColor: Colors.transparent,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      AnimatedContainer(
-                        duration: disableAnim
-                            ? Duration.zero
-                            : const Duration(milliseconds: 220),
-                        curve: Curves.easeOutCubic,
-                        padding: EdgeInsets.symmetric(
-                          horizontal: isSelected ? 14.w : 8.w,
-                          vertical: 4.h,
-                        ),
+          padding: EdgeInsets.symmetric(vertical: 8.h),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final totalWidth = constraints.maxWidth;
+              final itemWidth = totalWidth / items.length;
+              final pillWidth = 58.w;
+              final pillHeight = 38.h;
+              final leftOffset =
+                  (currentIndex * itemWidth) + (itemWidth - pillWidth) / 2;
+
+              return SizedBox(
+                height: 56.h,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    // Modern animated sliding pill indicator
+                    AnimatedPositioned(
+                      duration: disableAnim
+                          ? Duration.zero
+                          : const Duration(milliseconds: 250),
+                      curve: Curves.easeInOutCubic,
+                      left: leftOffset,
+                      top: 2.h,
+                      child: Container(
+                        width: pillWidth,
+                        height: pillHeight,
                         decoration: BoxDecoration(
-                          color: isSelected ? activeBg : Colors.transparent,
-                          borderRadius: BorderRadius.circular(14.r),
+                          color: pillColor,
+                          borderRadius: BorderRadius.circular(19.r),
                         ),
-                        child: AnimatedScale(
-                          scale: isSelected ? 1.08 : 1.0,
-                          duration: disableAnim
-                              ? Duration.zero
-                              : const Duration(milliseconds: 200),
-                          child: Icon(
-                            isSelected ? item.activeIcon : item.icon,
-                            size: 21.sp,
-                            color: isSelected
-                                ? activeFg
-                                : AppColor.secondaryText(context),
+                      ),
+                    ),
+                    // Row of bottom navigation items
+                    Row(
+                      children: List.generate(items.length, (index) {
+                        final item = items[index];
+                        final isSelected = index == currentIndex;
+                        return Expanded(
+                          child: InkWell(
+                            onTap: () => onTap(index),
+                            borderRadius: BorderRadius.circular(16.r),
+                            splashColor: activeColor.withValues(alpha: 0.1),
+                            highlightColor: Colors.transparent,
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(vertical: 4.h),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  AnimatedScale(
+                                    scale: isSelected ? 1.15 : 1.0,
+                                    duration: disableAnim
+                                        ? Duration.zero
+                                        : const Duration(milliseconds: 200),
+                                    curve: Curves.easeOutBack,
+                                    child: Icon(
+                                      isSelected ? item.activeIcon : item.icon,
+                                      size: 22.sp,
+                                      color: isSelected
+                                          ? activeColor
+                                          : AppColor.secondaryText(context),
+                                    ),
+                                  ),
+                                  SizedBox(height: 3.h),
+                                  AnimatedDefaultTextStyle(
+                                    duration: disableAnim
+                                        ? Duration.zero
+                                        : const Duration(milliseconds: 200),
+                                    style: TextStyle(
+                                      fontSize: 10.sp,
+                                      fontWeight: isSelected
+                                          ? FontWeight.w600
+                                          : FontWeight.w500,
+                                      color: isSelected
+                                          ? (isDark
+                                                ? AppColor.electricEmerald
+                                                : AppColor.midnightNavy)
+                                          : AppColor.secondaryText(context),
+                                    ),
+                                    child: appTextView(
+                                      item.label,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                      SizedBox(height: 3.h),
-                      appTextView(
-                        item.label,
-                        fontSize: 10.sp,
-                        fontWeight: isSelected
-                            ? FontWeight.w600
-                            : FontWeight.w500,
-                        color: isSelected
-                            ? (isDark
-                                  ? AppColor.electricEmerald
-                                  : AppColor.midnightNavy)
-                            : AppColor.secondaryText(context),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
+                        );
+                      }),
+                    ),
+                  ],
                 ),
               );
-            }),
+            },
           ),
         ),
       ),
