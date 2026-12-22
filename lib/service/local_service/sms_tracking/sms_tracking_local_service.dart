@@ -258,11 +258,65 @@ class SmsTrackingLocalService {
       if (byWindow.isNotEmpty) return true;
     }
 
+    // Fallback for imported (CSV/JSON) or manual entries that lack smsHash/originalSms.
+    // CSV timestamps only have minute precision (HH:mm:00), so match within ±2 minutes
+    // on exact amount and compatible direction (debit vs credit).
+    final importedWindowStart = tx.transactionDate
+        .subtract(const Duration(minutes: 2))
+        .toIso8601String();
+    final importedWindowEnd = tx.transactionDate
+        .add(const Duration(minutes: 2))
+        .toIso8601String();
+    final compatibleTypes = _compatibleDedupeTypes(tx.type);
+    final typePlaceholders = List.filled(compatibleTypes.length, '?').join(', ');
+    final byImported = await db.query(
+      AppDbConstants.tableTransactions,
+      columns: [AppDbConstants.colId, AppDbConstants.colBankName],
+      where:
+          '${AppDbConstants.colSmsHash} IS NULL AND '
+          '(${AppDbConstants.colOriginalSms} IS NULL OR ${AppDbConstants.colOriginalSms} = \'\') AND '
+          '${AppDbConstants.colAmount} = ? AND '
+          '${AppDbConstants.colType} IN ($typePlaceholders) AND '
+          '${AppDbConstants.colTransactionDate} >= ? AND '
+          '${AppDbConstants.colTransactionDate} <= ?',
+      whereArgs: [
+        amountPaise,
+        ...compatibleTypes,
+        importedWindowStart,
+        importedWindowEnd,
+      ],
+    );
+    for (final row in byImported) {
+      final existingBank = (row[AppDbConstants.colBankName] as String?)
+          ?.trim()
+          .toLowerCase();
+      final incomingBank = tx.bankName?.trim().toLowerCase();
+      if (existingBank != null &&
+          existingBank.isNotEmpty &&
+          incomingBank != null &&
+          incomingBank.isNotEmpty &&
+          !existingBank.contains(incomingBank) &&
+          !incomingBank.contains(existingBank)) {
+        continue;
+      }
+      return true;
+    }
+
     return false;
   }
 
-  Future<({TransactionModel? savedTx, bool isDuplicate})> _persistOutcome(
-    Database db,
+  List<String> _compatibleDedupeTypes(String type) {
+    if (type == AppConstants.typeExpense || type == AppConstants.typeTransfer) {
+      return const [AppConstants.typeExpense, AppConstants.typeTransfer];
+    }
+    if (type == AppConstants.typeIncome || type == AppConstants.typeRefund) {
+      return const [AppConstants.typeIncome, AppConstants.typeRefund];
+    }
+    return [type];
+  }
+
+  Future<({TransactionModel? savedTx, bool isDuplicate})> _persistOutcomeInExecutor(
+    DatabaseExecutor db,
     ParsedSmsOutcome outcome,
   ) async {
     final tx = outcome.transaction;
@@ -271,69 +325,74 @@ class SmsTrackingLocalService {
       return (savedTx: null, isDuplicate: false);
     }
 
-    return db.transaction((txn) async {
-      final dup = await _isDuplicateTransaction(txn, tx);
-      if (dup) {
-        await txn.insert(
-          AppDbConstants.tableSmsLogs,
-          SmsLogModel(
-            senderId: outcome.log.senderId,
-            body: outcome.log.body,
-            receivedAt: outcome.log.receivedAt,
-            status: AppConstants.smsStatusDuplicate,
-            parsedAmount: outcome.log.parsedAmount,
-            parsedMerchant: outcome.log.parsedMerchant,
-            failureReason: 'Already recorded transaction',
-            createdAt: DateTime.now(),
-          ).toMap(),
-        );
-        return (savedTx: null, isDuplicate: true);
-      }
-
-      final insertedId = await txn.insert(
-        AppDbConstants.tableTransactions,
-        tx.toMap(),
-        conflictAlgorithm: ConflictAlgorithm.ignore,
+    final dup = await _isDuplicateTransaction(db, tx);
+    if (dup) {
+      await db.insert(
+        AppDbConstants.tableSmsLogs,
+        SmsLogModel(
+          senderId: outcome.log.senderId,
+          body: outcome.log.body,
+          receivedAt: outcome.log.receivedAt,
+          status: AppConstants.smsStatusDuplicate,
+          parsedAmount: outcome.log.parsedAmount,
+          parsedMerchant: outcome.log.parsedMerchant,
+          failureReason: 'Already recorded transaction',
+          createdAt: DateTime.now(),
+        ).toMap(),
       );
-      if (insertedId <= 0) {
-        return (savedTx: null, isDuplicate: true);
-      }
+      return (savedTx: null, isDuplicate: true);
+    }
 
-      final savedTx = tx;
-      await _upsertAccountBalance(
-        db: txn,
-        tx: savedTx,
-        balance: outcome.availableBalance,
-      );
-      await txn.insert(AppDbConstants.tableSmsLogs, outcome.log.toMap());
-      return (savedTx: savedTx, isDuplicate: false);
-    });
+    final insertedId = await db.insert(
+      AppDbConstants.tableTransactions,
+      tx.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.ignore,
+    );
+    if (insertedId <= 0) {
+      return (savedTx: null, isDuplicate: true);
+    }
+
+    final savedTx = tx;
+    await _upsertAccountBalance(
+      db: db,
+      tx: savedTx,
+      balance: outcome.availableBalance,
+    );
+    await db.insert(AppDbConstants.tableSmsLogs, outcome.log.toMap());
+    return (savedTx: savedTx, isDuplicate: false);
+  }
+
+  Future<({TransactionModel? savedTx, bool isDuplicate})> _persistOutcome(
+    Database db,
+    ParsedSmsOutcome outcome,
+  ) async {
+    if (outcome.transaction == null) {
+      return _persistOutcomeInExecutor(db, outcome);
+    }
+    return db.transaction((txn) => _persistOutcomeInExecutor(txn, outcome));
   }
 
   /// Scans device SMS inbox, parses financial messages locally,
   /// deduplicates reliably, updates account balances, and saves to SQLite.
+  ///
+  /// When [scanAll] is `true`, paginates through the entire SMS inbox without
+  /// any message-count or date cap.
   Future<SmsScanResult> scanSmsInbox({
     bool useFallbackIfEmpty = false,
     bool incremental = false,
+    bool scanAll = false,
     DateTime? since,
     void Function(int processed, int total, int detected)? onProgress,
   }) async {
     return _withSyncLock(() async {
       try {
         final db = await AppDatabase().database;
-        final sinceMs =
-            since?.millisecondsSinceEpoch ??
-            (incremental ? AppSp.lastScanTime?.millisecondsSinceEpoch : null);
-
-        final rawMessages = await _smsChannel.readInboxMessages(
-          limit: 5000,
-          sinceMs: sinceMs,
-        );
-        final messages = rawMessages.isNotEmpty
-            ? rawMessages
-            : (useFallbackIfEmpty
-                  ? SmsParserEngine.sampleInboxBatch()
-                  : const <RawSmsMessage>[]);
+        final sinceMs = scanAll
+            ? null
+            : (since?.millisecondsSinceEpoch ??
+                  (incremental
+                      ? AppSp.lastScanTime?.millisecondsSinceEpoch
+                      : null));
 
         final catRows = await db.query(AppDbConstants.tableCategories);
         final categories = catRows.map(CategoryModel.fromMap).toList();
@@ -345,42 +404,90 @@ class SmsTrackingLocalService {
         int ignored = 0;
         int unrecognized = 0;
         int duplicate = 0;
+        int analyzedCount = 0;
         final addedTransactions = <TransactionModel>[];
 
         final detectTransfers = AppSp.detectTransfers;
         final detectRefunds = AppSp.detectRefunds;
-        final total = messages.length;
 
-        for (int i = 0; i < total; i++) {
-          final msg = messages[i];
-          final outcome = SmsParserEngine.parse(
-            sms: msg,
-            enabledSenders: senders,
-            categories: categories,
-            merchantRules: merchantRules,
-            detectTransfers: detectTransfers,
-            detectRefunds: detectRefunds,
-          );
+        Future<void> processMessagesBatch(
+          List<RawSmsMessage> batch,
+          int overallTotal,
+        ) async {
+          if (batch.isEmpty) return;
+          await db.transaction((txn) async {
+            for (final msg in batch) {
+              final outcome = SmsParserEngine.parse(
+                sms: msg,
+                enabledSenders: senders,
+                categories: categories,
+                merchantRules: merchantRules,
+                detectTransfers: detectTransfers,
+                detectRefunds: detectRefunds,
+              );
 
-          final persisted = await _persistOutcome(db, outcome);
-          if (persisted.savedTx != null) {
-            detected++;
-            addedTransactions.add(persisted.savedTx!);
-          } else if (persisted.isDuplicate) {
-            duplicate++;
-          } else if (outcome.log.status == AppConstants.smsStatusIgnored) {
-            ignored++;
-          } else {
-            unrecognized++;
+              final persisted = await _persistOutcomeInExecutor(txn, outcome);
+              if (persisted.savedTx != null) {
+                detected++;
+                addedTransactions.add(persisted.savedTx!);
+              } else if (persisted.isDuplicate) {
+                duplicate++;
+              } else if (outcome.log.status == AppConstants.smsStatusIgnored) {
+                ignored++;
+              } else {
+                unrecognized++;
+              }
+
+              analyzedCount++;
+              onProgress?.call(
+                analyzedCount,
+                overallTotal > analyzedCount ? overallTotal : analyzedCount,
+                detected,
+              );
+            }
+          });
+        }
+
+        if (scanAll) {
+          int offset = 0;
+          bool usedFallback = false;
+          while (true) {
+            final page = await _smsChannel.readInboxPage(
+              pageSize: 400,
+              offset: offset,
+              sinceMs: null,
+            );
+            if (page.messages.isEmpty && !page.hasMore && offset == 0) {
+              if (useFallbackIfEmpty) {
+                usedFallback = true;
+              }
+              break;
+            }
+            await processMessagesBatch(page.messages, page.totalCount);
+            if (!page.hasMore || page.nextOffset <= offset) break;
+            offset = page.nextOffset;
           }
-
-          onProgress?.call(i + 1, total, detected);
+          if (usedFallback) {
+            final fallback = SmsParserEngine.sampleInboxBatch();
+            await processMessagesBatch(fallback, fallback.length);
+          }
+        } else {
+          final rawMessages = await _smsChannel.readInboxMessages(
+            limit: 5000,
+            sinceMs: sinceMs,
+          );
+          final messages = rawMessages.isNotEmpty
+              ? rawMessages
+              : (useFallbackIfEmpty
+                    ? SmsParserEngine.sampleInboxBatch()
+                    : const <RawSmsMessage>[]);
+          await processMessagesBatch(messages, messages.length);
         }
 
         await AppSp.setLastScanTime(DateTime.now());
 
         return SmsScanResult(
-          analyzedCount: total,
+          analyzedCount: analyzedCount,
           detectedCount: detected,
           ignoredCount: ignored,
           unrecognizedCount: unrecognized,

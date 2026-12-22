@@ -6,6 +6,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../main.dart';
+import '../../../service/local_service/settings/backup_local_service.dart';
 import '../../../service/local_service/sms/android_sms_channel.dart';
 import '../../../service/local_service/sms/sms_parser_engine.dart';
 import '../../../service/local_service/sms_tracking/sms_tracking_local_service.dart';
@@ -73,6 +74,7 @@ class _MainShellPageState extends State<MainShellPage> {
   }
 
   Future<void> _onAppResumed() async {
+    if (BackupLocalService.isRestoringOrRecentlyRestored) return;
     if (Platform.isAndroid) {
       final perm = await AndroidSmsChannel().checkPermission();
       if (perm != SmsPermissionStatus.unavailable) {
@@ -81,6 +83,7 @@ class _MainShellPageState extends State<MainShellPage> {
         );
       }
     }
+    if (BackupLocalService.isRestoringOrRecentlyRestored) return;
     if (!AppSp.isAutoTrackingEnabled || !AppSp.isSmsPermissionGranted) return;
     try {
       final result = await _smsService.scanSmsInbox(

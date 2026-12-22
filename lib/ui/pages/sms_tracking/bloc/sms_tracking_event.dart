@@ -59,7 +59,12 @@ class OpenSmsTrackingSettings extends SmsTrackingEvent {
 }
 
 class RunSmsScan extends SmsTrackingEvent {
-  const RunSmsScan();
+  final bool scanAll;
+
+  const RunSmsScan({this.scanAll = false});
+
+  @override
+  List<Object?> get props => [scanAll];
 }
 
 class TestCustomSmsParse extends SmsTrackingEvent {

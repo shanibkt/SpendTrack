@@ -217,6 +217,20 @@ class _SmsTrackingPageState extends State<SmsTrackingPage> {
                   ),
                 ],
               ),
+              SizedBox(height: 10.h),
+              appButton(
+                onPressed: isScanning
+                    ? null
+                    : () => context.read<SmsTrackingBloc>().add(
+                        const RunSmsScan(scanAll: true),
+                      ),
+                label: isScanning
+                    ? 'Analyzing All Messages...'
+                    : 'Analyze All Existing Messages (No Limit)',
+                icon: Icons.all_inbox_rounded,
+                variant: AppButtonVariant.outlined,
+                width: double.infinity,
+              ),
             ],
           ),
         ),

@@ -467,7 +467,14 @@ class SmsParserEngine {
       }
     }
 
-    final combined = '$normalizedMerchant $bodyLower';
+    // Strip payment-bank names so e.g. "Airtel Payments Bank" or "Jio Payments Bank"
+    // does not trigger telecom/utility keyword matching as "Bills & Utilities".
+    final combined = '$normalizedMerchant $bodyLower'
+        .replaceAll(
+          RegExp(r'\b(?:airtel|jio|paytm)\s+(?:payments?\s+)?bank\b'),
+          ' ',
+        )
+        .replaceAll(RegExp(r'\bairtelbank\b'), ' ');
 
     String targetName = 'Other';
     if (_any(combined, [

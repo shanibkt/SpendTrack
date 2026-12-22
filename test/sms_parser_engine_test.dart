@@ -266,5 +266,33 @@ void main() {
       expect(tx.paymentMethod, 'UPI');
       expect(outcome.availableBalance, 851.82);
     });
+
+    test('does not misclassify Airtel Payments Bank transactions as Bills & Utilities unless utility keywords are present', () {
+      final nonUtility = SmsParserEngine.parse(
+        sms: RawSmsMessage(
+          id: 'air1',
+          sender: 'AD-AIRBNK',
+          body: 'Rs 30.00 debited from Airtel Payments Bank A/c XX1234 via UPI to chai@ybl. Ref 123456.',
+          receivedAt: now,
+        ),
+        enabledSenders: senders,
+        categories: categories,
+      );
+      expect(nonUtility.transaction, isNotNull);
+      expect(nonUtility.transaction!.categoryName, 'Other');
+
+      final actualRecharge = SmsParserEngine.parse(
+        sms: RawSmsMessage(
+          id: 'air2',
+          sender: 'AD-AIRBNK',
+          body: 'Rs 348.00 debited from Airtel Payments Bank A/c XX1234 towards Airtel Recharge. Ref 123457.',
+          receivedAt: now,
+        ),
+        enabledSenders: senders,
+        categories: categories,
+      );
+      expect(actualRecharge.transaction, isNotNull);
+      expect(actualRecharge.transaction!.categoryName, 'Bills & Utilities');
+    });
   });
 }

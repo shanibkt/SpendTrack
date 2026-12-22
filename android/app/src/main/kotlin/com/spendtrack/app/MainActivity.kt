@@ -27,7 +27,6 @@ class MainActivity : FlutterActivity() {
         private const val CHANNEL = "com.spendtrack.app/sms"
         private const val STREAM_CHANNEL = "com.spendtrack.app/sms_stream"
         private const val SMS_PERMISSION_REQUEST_CODE = 4207
-        private const val MAX_INBOX_QUERY_LIMIT = 1000
     }
 
     private var pendingPermissionResult: MethodChannel.Result? = null
@@ -92,13 +91,36 @@ class MainActivity : FlutterActivity() {
                             result.success(emptyList<Map<String, Any>>())
                             return@setMethodCallHandler
                         }
-                        val requestedLimit = call.argument<Int>("limit") ?: 250
-                        val safeLimit = requestedLimit.coerceIn(1, MAX_INBOX_QUERY_LIMIT)
+                        val requestedLimit = call.argument<Int>("limit") ?: 0
+                        val safeLimit = if (requestedLimit <= 0) Int.MAX_VALUE else requestedLimit
                         val sinceMs = call.argument<Number>("sinceMs")?.toLong()
                         smsQueryExecutor.execute {
                             val messages = queryInboxSms(safeLimit, sinceMs)
                             runOnUiThread {
                                 result.success(messages)
+                            }
+                        }
+                    }
+
+                    "readInboxSmsPage" -> {
+                        if (!hasReadSmsPermission()) {
+                            result.success(
+                                mapOf(
+                                    "messages" to emptyList<Map<String, Any>>(),
+                                    "totalCount" to 0,
+                                    "nextOffset" to 0,
+                                    "hasMore" to false
+                                )
+                            )
+                            return@setMethodCallHandler
+                        }
+                        val pageSize = (call.argument<Int>("pageSize") ?: 400).coerceIn(1, 1000)
+                        val offset = (call.argument<Int>("offset") ?: 0).coerceAtLeast(0)
+                        val sinceMs = call.argument<Number>("sinceMs")?.toLong()
+                        smsQueryExecutor.execute {
+                            val page = queryInboxSmsPage(pageSize, offset, sinceMs)
+                            runOnUiThread {
+                                result.success(page)
                             }
                         }
                     }
@@ -252,6 +274,74 @@ class MainActivity : FlutterActivity() {
             return emptyList()
         }
         return list
+    }
+
+    private fun queryInboxSmsPage(limit: Int, offset: Int, sinceMs: Long?): Map<String, Any> {
+        val list = mutableListOf<Map<String, Any>>()
+        val projection = arrayOf(
+            Telephony.Sms._ID,
+            Telephony.Sms.ADDRESS,
+            Telephony.Sms.BODY,
+            Telephony.Sms.DATE
+        )
+        val selection = if (sinceMs != null) "${Telephony.Sms.DATE} > ?" else null
+        val selectionArgs = if (sinceMs != null) arrayOf(sinceMs.toString()) else null
+        var totalCount = 0
+        var nextOffset = offset
+        var hasMore = false
+
+        try {
+            contentResolver.query(
+                Telephony.Sms.Inbox.CONTENT_URI,
+                projection,
+                selection,
+                selectionArgs,
+                "${Telephony.Sms.DATE} DESC"
+            )?.use { cursor ->
+                totalCount = cursor.count
+                if (offset < totalCount && cursor.moveToPosition(offset)) {
+                    val idCol = cursor.getColumnIndexOrThrow(Telephony.Sms._ID)
+                    val senderCol = cursor.getColumnIndexOrThrow(Telephony.Sms.ADDRESS)
+                    val bodyCol = cursor.getColumnIndexOrThrow(Telephony.Sms.BODY)
+                    val dateCol = cursor.getColumnIndexOrThrow(Telephony.Sms.DATE)
+
+                    var scannedInPage = 0
+                    do {
+                        val id = cursor.getString(idCol) ?: ""
+                        val sender = cursor.getString(senderCol) ?: "UNKNOWN"
+                        val body = cursor.getString(bodyCol) ?: ""
+                        val dateMs = cursor.getLong(dateCol)
+                        nextOffset++
+                        scannedInPage++
+
+                        if (body.isNotBlank()) {
+                            list.add(
+                                mapOf(
+                                    "id" to id,
+                                    "sender" to sender,
+                                    "body" to body,
+                                    "dateMs" to dateMs
+                                )
+                            )
+                        }
+                    } while (scannedInPage < limit && cursor.moveToNext())
+                    hasMore = nextOffset < totalCount
+                }
+            }
+        } catch (_: Exception) {
+            return mapOf(
+                "messages" to emptyList<Map<String, Any>>(),
+                "totalCount" to 0,
+                "nextOffset" to offset,
+                "hasMore" to false
+            )
+        }
+        return mapOf(
+            "messages" to list,
+            "totalCount" to totalCount,
+            "nextOffset" to nextOffset,
+            "hasMore" to hasMore
+        )
     }
 
     private fun showAndroidNotification(title: String, message: String) {

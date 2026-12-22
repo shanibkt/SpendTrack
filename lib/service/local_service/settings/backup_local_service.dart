@@ -21,6 +21,39 @@ import '../seed_data.dart';
 
 class BackupLocalService {
   static const Uuid _uuid = Uuid();
+  static int _activeRestoreDepth = 0;
+  static DateTime? _lastRestoreCompletedAt;
+
+  /// True while a backup file pick/restore is active or just completed,
+  /// preventing lifecycle resume listeners from racing with an import.
+  static bool get isRestoringOrRecentlyRestored {
+    if (_activeRestoreDepth > 0) return true;
+    final last = _lastRestoreCompletedAt;
+    if (last == null) return false;
+    return DateTime.now().difference(last) < const Duration(seconds: 5);
+  }
+
+  static Future<T> _runGuardedRestore<T>(Future<T> Function() action) async {
+    _activeRestoreDepth++;
+    try {
+      return await action();
+    } finally {
+      _activeRestoreDepth--;
+      if (_activeRestoreDepth == 0) {
+        _lastRestoreCompletedAt = DateTime.now();
+      }
+    }
+  }
+
+  static Future<void> _advanceLastScanBaseline(DateTime? latestTxDate) async {
+    if (latestTxDate == null) return;
+    final now = DateTime.now();
+    final anchor = latestTxDate.isAfter(now) ? now : latestTxDate;
+    final prev = AppSp.lastScanTime;
+    if (prev == null || prev.isBefore(anchor)) {
+      await AppSp.setLastScanTime(anchor);
+    }
+  }
 
   Future<Directory> _backupDir() async {
     final docs = await getApplicationDocumentsDirectory();
@@ -232,40 +265,45 @@ class BackupLocalService {
     }
   }
 
-  Future<int> restoreBackupFromFile(String filePath) async {
-    try {
-      final file = File(filePath);
-      if (!await file.exists()) {
-        throw const LocalException('Backup file could not be found');
+  Future<int> restoreBackupFromFile(String filePath) {
+    return _runGuardedRestore(() async {
+      try {
+        final file = File(filePath);
+        if (!await file.exists()) {
+          throw const LocalException('Backup file could not be found');
+        }
+        final raw = await file.readAsString();
+        return await restoreBackupFromContent(raw, filePath: filePath);
+      } on LocalException {
+        rethrow;
+      } catch (e) {
+        throw LocalException('Backup restoration failed', cause: e);
       }
-      final raw = await file.readAsString();
-      return await restoreBackupFromContent(raw, filePath: filePath);
-    } on LocalException {
-      rethrow;
-    } catch (e) {
-      throw LocalException('Backup restoration failed', cause: e);
-    }
+    });
   }
 
   Future<int> restoreBackupFromContent(
     String content, {
     String? filePath,
-  }) async {
-    final cleaned = content.replaceFirst(RegExp(r'^\uFEFF'), '').trimLeft();
-    if (cleaned.isEmpty) {
-      throw const LocalException('Backup file is empty');
-    }
-    final isJson =
-        (filePath != null && filePath.toLowerCase().endsWith('.json')) ||
-        cleaned.startsWith('{') ||
-        cleaned.startsWith('[');
-    if (isJson) {
-      return restoreBackupFromJson(cleaned);
-    }
-    return restoreBackupFromCsv(cleaned);
+  }) {
+    return _runGuardedRestore(() async {
+      final cleaned = content.replaceFirst(RegExp(r'^\uFEFF'), '').trimLeft();
+      if (cleaned.isEmpty) {
+        throw const LocalException('Backup file is empty');
+      }
+      final isJson =
+          (filePath != null && filePath.toLowerCase().endsWith('.json')) ||
+          cleaned.startsWith('{') ||
+          cleaned.startsWith('[');
+      if (isJson) {
+        return restoreBackupFromJson(cleaned);
+      }
+      return restoreBackupFromCsv(cleaned);
+    });
   }
 
-  Future<int> restoreBackupFromJson(String jsonContent) async {
+  Future<int> restoreBackupFromJson(String jsonContent) {
+    return _runGuardedRestore(() async {
     try {
       final decoded = jsonDecode(jsonContent);
       final appName = decoded is Map ? decoded['app'] : null;
@@ -470,18 +508,32 @@ class BackupLocalService {
         }
       });
 
+      DateTime? latestTxDate;
+      for (final tx in normalizedTransactions) {
+        final parsedDate = DateTime.tryParse(
+          tx[AppDbConstants.colTransactionDate]?.toString() ?? '',
+        );
+        if (parsedDate != null &&
+            (latestTxDate == null || parsedDate.isAfter(latestTxDate))) {
+          latestTxDate = parsedDate;
+        }
+      }
+      await _advanceLastScanBaseline(latestTxDate);
+
       return restoredCount;
     } on LocalException {
       rethrow;
     } catch (e) {
       throw LocalException('Backup file is corrupted or unreadable', cause: e);
     }
+    });
   }
 
   /// Restores transactions from the 10-column Budgetify/SpendTrack CSV format:
   /// `Month,Date,Time,Type,Amount,Category,Merchant,Account,Bank,Notes`
   /// (and also supports the legacy 9-column SpendTrack export format).
-  Future<int> restoreBackupFromCsv(String csvContent) async {
+  Future<int> restoreBackupFromCsv(String csvContent) {
+    return _runGuardedRestore(() async {
     try {
       final rows = _parseCsvRows(csvContent);
       if (rows.length < 2) {
@@ -708,12 +760,21 @@ class BackupLocalService {
         await batch.commit(noResult: true);
       });
 
+      DateTime? latestTxDate;
+      for (final item in parsedRows) {
+        if (latestTxDate == null || item.transactionDate.isAfter(latestTxDate)) {
+          latestTxDate = item.transactionDate;
+        }
+      }
+      await _advanceLastScanBaseline(latestTxDate);
+
       return importedCount;
     } on LocalException {
       rethrow;
     } catch (e) {
       throw LocalException('CSV file could not be imported', cause: e);
     }
+    });
   }
 
   List<List<String>> _parseCsvRows(String raw) {
@@ -878,30 +939,32 @@ class BackupLocalService {
     }
   }
 
-  Future<int> pickAndRestoreBackup() async {
-    try {
-      final result = await FilePicker.platform.pickFiles(
-        type: FileType.any,
-      );
-      if (result == null || result.files.isEmpty) {
-        return 0; // User canceled
-      }
-      final picked = result.files.single;
-      if (picked.path != null) {
-        return await restoreBackupFromFile(picked.path!);
-      }
-      if (picked.bytes != null) {
-        return await restoreBackupFromContent(
-          utf8.decode(picked.bytes!),
-          filePath: picked.name,
+  Future<int> pickAndRestoreBackup() {
+    return _runGuardedRestore(() async {
+      try {
+        final result = await FilePicker.platform.pickFiles(
+          type: FileType.any,
         );
+        if (result == null || result.files.isEmpty) {
+          return 0; // User canceled
+        }
+        final picked = result.files.single;
+        if (picked.path != null) {
+          return await restoreBackupFromFile(picked.path!);
+        }
+        if (picked.bytes != null) {
+          return await restoreBackupFromContent(
+            utf8.decode(picked.bytes!),
+            filePath: picked.name,
+          );
+        }
+        return 0;
+      } on LocalException {
+        rethrow;
+      } catch (e) {
+        throw LocalException('Failed to pick or restore backup file', cause: e);
       }
-      return 0;
-    } on LocalException {
-      rethrow;
-    } catch (e) {
-      throw LocalException('Failed to pick or restore backup file', cause: e);
-    }
+    });
   }
 }
 

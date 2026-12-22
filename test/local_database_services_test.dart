@@ -13,6 +13,7 @@ import 'package:spend_track/service/local_service/dashboard/dashboard_local_serv
 import 'package:spend_track/service/local_service/insights/insights_local_service.dart';
 import 'package:spend_track/service/local_service/local_exception.dart';
 import 'package:spend_track/service/local_service/settings/backup_local_service.dart';
+import 'package:spend_track/service/local_service/sms/android_sms_channel.dart';
 import 'package:spend_track/service/local_service/sms/sms_parser_engine.dart';
 import 'package:spend_track/service/local_service/sms_tracking/sms_tracking_local_service.dart';
 import 'package:spend_track/service/local_service/transaction/transaction_local_service.dart';
@@ -605,4 +606,130 @@ void main() {
     final cleared = await txService.fetchTransactionById(id);
     expect(cleared?.notes, isNull);
   });
+
+  test('scanSmsInbox with scanAll iterates through all inbox pages without limit', () async {
+    final now = DateTime.now();
+    final fakeChannel = _FakePagedSmsChannel([
+      RawSmsMessage(
+        id: 'p1',
+        sender: 'AD-HDFCBK',
+        body: 'INR 120.00 debited from HDFC Bank A/c XX4821 via UPI to Swiggy. Ref 100001.',
+        receivedAt: now,
+      ),
+      RawSmsMessage(
+        id: 'p2',
+        sender: 'AD-HDFCBK',
+        body: '123456 is your OTP for login. Do not share.',
+        receivedAt: now.subtract(const Duration(days: 120)),
+      ),
+      RawSmsMessage(
+        id: 'p3',
+        sender: 'VM-ICICIB',
+        body: 'Rs 450.00 debited from ICICI A/c XX9034 to Zomato. UPI Ref 100002.',
+        receivedAt: now.subtract(const Duration(days: 400)),
+      ),
+    ]);
+
+    final smsService = SmsTrackingLocalService(smsChannel: fakeChannel);
+    final progressCalls = <(int, int, int)>[];
+    final result = await smsService.scanSmsInbox(
+      scanAll: true,
+      onProgress: (p, t, d) => progressCalls.add((p, t, d)),
+    );
+
+    expect(fakeChannel.pagesRequested, 3);
+    expect(result.analyzedCount, 3);
+    expect(result.detectedCount, 2);
+    expect(result.ignoredCount, 1);
+    expect(progressCalls.last, (3, 3, 2));
+  });
+
+  test('CSV import sets scan baseline and SMS scan deduplicates matching imported transactions without creating Bills & Utilities duplicates', () async {
+    const csvSample = 'Month,Date,Time,Type,Amount,Category,Merchant,Account,Bank,Notes\n'
+        'December 2026,21 Dec 2026,20:03,Debit,30.00,Tea & Snack,,,Airtel Payments Bank,\n'
+        'December 2026,21 Dec 2026,13:12,Debit,509.00,Shopping,UPI Transfer,XX931,Canara Bank,\n';
+
+    final imported = await BackupLocalService().restoreBackupFromCsv(csvSample);
+    expect(imported, 2);
+    expect(BackupLocalService.isRestoringOrRecentlyRestored, isTrue);
+    expect(AppSp.lastScanTime, DateTime(2026, 12, 21, 20, 3));
+
+    final fakeChannel = _FakePagedSmsChannel([
+      RawSmsMessage(
+        id: 'sms_airtel_1',
+        sender: 'AD-AIRBNK',
+        body: 'Rs 30.00 debited from Airtel Payments Bank A/c XX1234 via UPI to chai@ybl. Ref 998877.',
+        receivedAt: DateTime(2026, 12, 21, 20, 3, 42),
+      ),
+      RawSmsMessage(
+        id: 'sms_canara_1',
+        sender: 'AD-CANBNK-S',
+        body: 'Dear Customer, Acct XXX931 Dr. INR 509.00 on 21/12/26 to Flipkart Pay; UPI: 635576315399; Bal INR 851.82.',
+        receivedAt: DateTime(2026, 12, 21, 13, 12, 15),
+      ),
+      RawSmsMessage(
+        id: 'sms_new_1',
+        sender: 'AD-AIRBNK',
+        body: 'Rs 45.00 debited from Airtel Payments Bank A/c XX1234 via UPI to snacks@ybl. Ref 998899.',
+        receivedAt: DateTime(2026, 12, 22, 10, 15, 0),
+      ),
+    ]);
+
+    final scanResult = await SmsTrackingLocalService(
+      smsChannel: fakeChannel,
+    ).scanSmsInbox(scanAll: true);
+
+    expect(scanResult.duplicateCount, 2);
+    expect(scanResult.detectedCount, 1);
+
+    final txBundle = await TransactionLocalService().fetchTransactions(
+      filter: const TransactionFilter(datePreset: 'all'),
+      perPage: 20,
+    );
+    expect(txBundle.transactions.length, 3);
+    expect(
+      txBundle.transactions.where((t) => t.amount == 30.0).single.categoryName,
+      'Tea & Snack',
+    );
+    expect(
+      txBundle.transactions.where((t) => t.amount == 509.0).single.categoryName,
+      'Shopping',
+    );
+    expect(
+      txBundle.transactions.where((t) => t.amount == 45.0).single.categoryName,
+      'Other',
+    );
+  });
+}
+
+class _FakePagedSmsChannel extends AndroidSmsChannel {
+  final List<RawSmsMessage> allMessages;
+  int pagesRequested = 0;
+
+  _FakePagedSmsChannel(this.allMessages);
+
+  @override
+  Future<SmsInboxPage> readInboxPage({
+    int pageSize = 400,
+    int offset = 0,
+    int? sinceMs,
+  }) async {
+    pagesRequested++;
+    if (offset >= allMessages.length) {
+      return SmsInboxPage(
+        messages: const [],
+        totalCount: allMessages.length,
+        nextOffset: offset,
+        hasMore: false,
+      );
+    }
+    // Emit 1 message per page to prove multi-page iteration works
+    final nextOffset = offset + 1;
+    return SmsInboxPage(
+      messages: [allMessages[offset]],
+      totalCount: allMessages.length,
+      nextOffset: nextOffset,
+      hasMore: nextOffset < allMessages.length,
+    );
+  }
 }

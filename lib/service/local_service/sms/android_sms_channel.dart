@@ -5,6 +5,20 @@ import 'sms_parser_engine.dart';
 
 enum SmsPermissionStatus { granted, denied, permanentlyDenied, unavailable }
 
+class SmsInboxPage {
+  final List<RawSmsMessage> messages;
+  final int totalCount;
+  final int nextOffset;
+  final bool hasMore;
+
+  const SmsInboxPage({
+    required this.messages,
+    required this.totalCount,
+    required this.nextOffset,
+    required this.hasMore,
+  });
+}
+
 /// Platform channel wrapper for Android READ_SMS runtime permissions and inbox query.
 class AndroidSmsChannel {
   static const MethodChannel _channel = MethodChannel(
@@ -79,10 +93,82 @@ class AndroidSmsChannel {
     } catch (_) {}
   }
 
-  Future<List<RawSmsMessage>> readInboxMessages({
-    int limit = 250,
+  Future<SmsInboxPage> readInboxPage({
+    int pageSize = 400,
+    int offset = 0,
     int? sinceMs,
   }) async {
+    try {
+      final raw = await _channel.invokeMethod<Map<Object?, Object?>>(
+        'readInboxSmsPage',
+        {'pageSize': pageSize, 'offset': offset, 'sinceMs': ?sinceMs},
+      );
+      if (raw == null) {
+        return const SmsInboxPage(
+          messages: [],
+          totalCount: 0,
+          nextOffset: 0,
+          hasMore: false,
+        );
+      }
+      final rawMessages = raw['messages'];
+      final messages = <RawSmsMessage>[];
+      if (rawMessages is List) {
+        for (final item in rawMessages) {
+          if (item is Map<Object?, Object?>) {
+            final parsed = _mapToRawSms(item);
+            if (parsed.body.trim().isNotEmpty) {
+              messages.add(parsed);
+            }
+          }
+        }
+      }
+      final totalCount = (raw['totalCount'] as num?)?.toInt() ?? messages.length;
+      final nextOffset = (raw['nextOffset'] as num?)?.toInt() ?? (offset + messages.length);
+      final hasMore = raw['hasMore'] == true;
+      return SmsInboxPage(
+        messages: messages,
+        totalCount: totalCount,
+        nextOffset: nextOffset,
+        hasMore: hasMore,
+      );
+    } on MissingPluginException {
+      return const SmsInboxPage(
+        messages: [],
+        totalCount: 0,
+        nextOffset: 0,
+        hasMore: false,
+      );
+    } on PlatformException {
+      return const SmsInboxPage(
+        messages: [],
+        totalCount: 0,
+        nextOffset: 0,
+        hasMore: false,
+      );
+    }
+  }
+
+  Future<List<RawSmsMessage>> readInboxMessages({
+    int? limit = 250,
+    int? sinceMs,
+  }) async {
+    if (limit == null || limit <= 0) {
+      final all = <RawSmsMessage>[];
+      int offset = 0;
+      while (true) {
+        final page = await readInboxPage(
+          pageSize: 400,
+          offset: offset,
+          sinceMs: sinceMs,
+        );
+        all.addAll(page.messages);
+        if (!page.hasMore || page.nextOffset <= offset) break;
+        offset = page.nextOffset;
+      }
+      return all;
+    }
+
     try {
       final rawList = await _channel.invokeMethod<List<Object?>>(
         'readInboxSms',
