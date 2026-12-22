@@ -107,10 +107,14 @@ class SmsTrackingLocalService {
         limit: 25,
       );
       final unrecLogs = unrecRows.map(SmsLogModel.fromMap).toList();
+      final hasNotifPermission = permStatus == SmsPermissionStatus.unavailable
+          ? true
+          : await _smsChannel.checkNotificationPermission();
 
       return SmsTrackingOverview(
         autoTrackingEnabled: AppSp.isAutoTrackingEnabled,
         hasSmsPermission: hasPermission,
+        hasNotificationPermission: hasNotifPermission,
         lastScanAt: AppSp.lastScanTime,
         totalAnalyzed: totalAnalyzed,
         validTransactions: validTx,
@@ -132,6 +136,9 @@ class SmsTrackingLocalService {
     await AppSp.setSmsPermissionGranted(status == SmsPermissionStatus.granted);
     return status;
   }
+
+  Future<bool> requestNotificationPermission() =>
+      _smsChannel.requestNotificationPermission();
 
   Future<bool> openSystemSettings() => _smsChannel.openAppSettings();
 
@@ -315,20 +322,41 @@ class SmsTrackingLocalService {
     return [type];
   }
 
+  Future<void> _insertSmsLogIfNew(
+    DatabaseExecutor db,
+    SmsLogModel log,
+  ) async {
+    final existing = await db.query(
+      AppDbConstants.tableSmsLogs,
+      columns: [AppDbConstants.colId],
+      where:
+          '${AppDbConstants.colSenderId} = ? AND ${AppDbConstants.colBody} = ? AND ${AppDbConstants.colReceivedAt} = ?',
+      whereArgs: [
+        log.senderId,
+        log.body,
+        log.receivedAt.toIso8601String(),
+      ],
+      limit: 1,
+    );
+    if (existing.isEmpty) {
+      await db.insert(AppDbConstants.tableSmsLogs, log.toMap());
+    }
+  }
+
   Future<({TransactionModel? savedTx, bool isDuplicate})> _persistOutcomeInExecutor(
     DatabaseExecutor db,
     ParsedSmsOutcome outcome,
   ) async {
     final tx = outcome.transaction;
     if (tx == null) {
-      await db.insert(AppDbConstants.tableSmsLogs, outcome.log.toMap());
+      await _insertSmsLogIfNew(db, outcome.log);
       return (savedTx: null, isDuplicate: false);
     }
 
     final dup = await _isDuplicateTransaction(db, tx);
     if (dup) {
-      await db.insert(
-        AppDbConstants.tableSmsLogs,
+      await _insertSmsLogIfNew(
+        db,
         SmsLogModel(
           senderId: outcome.log.senderId,
           body: outcome.log.body,
@@ -338,7 +366,7 @@ class SmsTrackingLocalService {
           parsedMerchant: outcome.log.parsedMerchant,
           failureReason: 'Already recorded transaction',
           createdAt: DateTime.now(),
-        ).toMap(),
+        ),
       );
       return (savedTx: null, isDuplicate: true);
     }
@@ -387,12 +415,16 @@ class SmsTrackingLocalService {
     return _withSyncLock(() async {
       try {
         final db = await AppDatabase().database;
-        final sinceMs = scanAll
+        final rawSinceMs = scanAll
             ? null
             : (since?.millisecondsSinceEpoch ??
                   (incremental
                       ? AppSp.lastScanTime?.millisecondsSinceEpoch
                       : null));
+        final sinceMs = (rawSinceMs != null && incremental && since == null)
+            ? (rawSinceMs - const Duration(minutes: 2).inMilliseconds)
+                  .clamp(0, rawSinceMs)
+            : rawSinceMs;
 
         final catRows = await db.query(AppDbConstants.tableCategories);
         final categories = catRows.map(CategoryModel.fromMap).toList();
@@ -523,20 +555,38 @@ class SmsTrackingLocalService {
         final persisted = await _persistOutcome(db, outcome);
         if (persisted.savedTx != null) {
           await AppSp.setLastScanTime(DateTime.now());
-          final savedTx = persisted.savedTx!;
-          final isIncome = savedTx.type == AppConstants.typeIncome || savedTx.type == AppConstants.typeRefund;
-          final actionText = isIncome ? 'credited' : 'debited';
-          final amountStr = CommonMethods.formatCurrency(savedTx.amount);
-          _smsChannel.showNotification(
-            title: savedTx.categoryName,
-            message: '$amountStr $actionText',
-          );
+          if (!msg.notificationShown) {
+            final savedTx = persisted.savedTx!;
+            final isIncome =
+                savedTx.type == AppConstants.typeIncome ||
+                savedTx.type == AppConstants.typeRefund;
+            final actionText = isIncome ? 'credited' : 'debited';
+            final amountStr = CommonMethods.formatCurrency(savedTx.amount);
+            _smsChannel.showNotification(
+              title: savedTx.merchant,
+              message: '$amountStr $actionText',
+            );
+          }
         }
         return persisted.savedTx;
       } catch (_) {
         return null;
       }
     });
+  }
+
+  /// Drains any live SMS queued by SmsBroadcastReceiver while the app was closed.
+  Future<List<TransactionModel>> syncPendingIncomingSms() async {
+    final pending = await _smsChannel.drainPendingSms();
+    if (pending.isEmpty) return const [];
+    final added = <TransactionModel>[];
+    for (final msg in pending) {
+      final saved = await processIncomingSms(msg);
+      if (saved != null) {
+        added.add(saved);
+      }
+    }
+    return added;
   }
 
   /// Parses and optionally saves a custom SMS message entered by the user.

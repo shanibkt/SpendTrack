@@ -97,6 +97,23 @@ class SmsTrackingBloc extends Bloc<SmsTrackingEvent, SmsTrackingState> {
       }
     });
 
+    on<RequestNotificationTrackingPermission>((event, emit) async {
+      try {
+        final granted = await _service.requestNotificationPermission();
+        if (granted) {
+          emit(
+            const SmsTrackingActionSuccess(
+              'Transaction alert notifications enabled',
+            ),
+          );
+        } else {
+          await _service.openSystemSettings();
+        }
+      } catch (_) {
+        emit(const SmsTrackingError('Unable to enable notifications'));
+      }
+    });
+
     on<OpenSmsTrackingSettings>((event, emit) async {
       await _service.openSystemSettings();
     });

@@ -81,6 +81,57 @@ class AndroidSmsChannel {
     }
   }
 
+  Future<bool> checkNotificationPermission() async {
+    try {
+      final granted = await _channel.invokeMethod<bool>(
+        'checkNotificationPermission',
+      );
+      return granted ?? true;
+    } on MissingPluginException {
+      return true;
+    } on PlatformException {
+      return true;
+    }
+  }
+
+  Future<bool> requestNotificationPermission() async {
+    try {
+      final granted = await _channel.invokeMethod<bool>(
+        'requestNotificationPermission',
+      );
+      return granted ?? false;
+    } on MissingPluginException {
+      return true;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  Future<List<RawSmsMessage>> drainPendingSms() async {
+    try {
+      final rawList = await _channel.invokeMethod<List<Object?>>(
+        'drainPendingSms',
+      );
+      if (rawList == null || rawList.isEmpty) {
+        return const [];
+      }
+      final messages = <RawSmsMessage>[];
+      for (final item in rawList) {
+        if (item is Map<Object?, Object?>) {
+          final parsed = _mapToRawSms(item);
+          if (parsed.body.trim().isNotEmpty) {
+            messages.add(parsed);
+          }
+        }
+      }
+      return messages;
+    } on MissingPluginException {
+      return const [];
+    } on PlatformException {
+      return const [];
+    }
+  }
+
   Future<void> showNotification({
     required String title,
     required String message,
@@ -201,11 +252,13 @@ class AndroidSmsChannel {
     final dateMs =
         int.tryParse((item['dateMs'] ?? '').toString()) ??
         DateTime.now().millisecondsSinceEpoch;
+    final notificationShown = item['notificationShown'] == true;
     return RawSmsMessage(
       id: id,
       sender: sender,
       body: body,
       receivedAt: DateTime.fromMillisecondsSinceEpoch(dateMs),
+      notificationShown: notificationShown,
     );
   }
 

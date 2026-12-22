@@ -294,5 +294,54 @@ void main() {
       expect(actualRecharge.transaction, isNotNull);
       expect(actualRecharge.transaction!.categoryName, 'Bills & Utilities');
     });
+
+    test('parses SBI UPI debit without currency prefix and HDFC multi-line Sent SMS cleanly', () {
+      final sbiUpi = SmsParserEngine.parse(
+        sms: RawSmsMessage(
+          id: 'sbi_upi_1',
+          sender: 'JX-SBIUPI',
+          body: 'Dear UPI user A/C X1234 debited by 500.0 on date 22Dec26 trf to RAHUL KUMAR Refno 635512345678. If not u? call 1800111109. -SBI',
+          receivedAt: now,
+        ),
+        enabledSenders: senders,
+        categories: categories,
+      );
+      expect(sbiUpi.transaction, isNotNull);
+      expect(sbiUpi.transaction!.amount, 500.0);
+      expect(sbiUpi.transaction!.type, AppConstants.typeExpense);
+      expect(sbiUpi.transaction!.merchant, 'Rahul Kumar');
+      expect(sbiUpi.transaction!.referenceNumber, '635512345678');
+
+      final hdfcSent = SmsParserEngine.parse(
+        sms: RawSmsMessage(
+          id: 'hdfc_sent_1',
+          sender: 'AD-HDFCBK',
+          body: 'Sent Rs.750.00\nFrom HDFC Bank A/C *4821\nTo PRIYA SHARMA\nOn 22/12/26\nRef 635512345679',
+          receivedAt: now,
+        ),
+        enabledSenders: senders,
+        categories: categories,
+      );
+      expect(hdfcSent.transaction, isNotNull);
+      expect(hdfcSent.transaction!.amount, 750.0);
+      expect(hdfcSent.transaction!.type, AppConstants.typeExpense);
+      expect(hdfcSent.transaction!.merchant, 'Priya Sharma');
+      expect(hdfcSent.transaction!.accountMask, 'HDFC ••4821');
+
+      final genericTransfer = SmsParserEngine.parse(
+        sms: RawSmsMessage(
+          id: 'trf_1',
+          sender: 'AX-FEDBNK',
+          body: 'Amt of Rs:1,200.00 transferred from A/c XX9988 to Amit Verma via IMPS Ref 99887766.',
+          receivedAt: now,
+        ),
+        enabledSenders: senders,
+        categories: categories,
+      );
+      expect(genericTransfer.transaction, isNotNull);
+      expect(genericTransfer.transaction!.amount, 1200.0);
+      expect(genericTransfer.transaction!.type, AppConstants.typeExpense);
+      expect(genericTransfer.transaction!.merchant, 'Amit Verma');
+    });
   });
 }

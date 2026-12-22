@@ -76,6 +76,7 @@ class SmsLogModel extends Equatable {
 class SmsTrackingOverview extends Equatable {
   final bool autoTrackingEnabled;
   final bool hasSmsPermission;
+  final bool hasNotificationPermission;
   final DateTime? lastScanAt;
   final int totalAnalyzed;
   final int validTransactions;
@@ -90,6 +91,7 @@ class SmsTrackingOverview extends Equatable {
   const SmsTrackingOverview({
     required this.autoTrackingEnabled,
     required this.hasSmsPermission,
+    this.hasNotificationPermission = true,
     this.lastScanAt,
     required this.totalAnalyzed,
     required this.validTransactions,
@@ -106,6 +108,7 @@ class SmsTrackingOverview extends Equatable {
   List<Object?> get props => [
     autoTrackingEnabled,
     hasSmsPermission,
+    hasNotificationPermission,
     lastScanAt,
     totalAnalyzed,
     validTransactions,

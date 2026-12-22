@@ -54,6 +54,10 @@ class RequestSmsTrackingPermission extends SmsTrackingEvent {
   const RequestSmsTrackingPermission();
 }
 
+class RequestNotificationTrackingPermission extends SmsTrackingEvent {
+  const RequestNotificationTrackingPermission();
+}
+
 class OpenSmsTrackingSettings extends SmsTrackingEvent {
   const OpenSmsTrackingSettings();
 }

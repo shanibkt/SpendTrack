@@ -25,11 +25,23 @@ class SmsTrackingPage extends StatefulWidget {
 
 class _SmsTrackingPageState extends State<SmsTrackingPage> {
   SmsTrackingOverview? _cachedOverview;
+  late final AppLifecycleListener _lifecycleListener;
 
   @override
   void initState() {
     super.initState();
+    _lifecycleListener = AppLifecycleListener(
+      onResume: () {
+        if (mounted) _load();
+      },
+    );
     _load();
+  }
+
+  @override
+  void dispose() {
+    _lifecycleListener.dispose();
+    super.dispose();
   }
 
   void _load() {
@@ -260,6 +272,25 @@ class _SmsTrackingPageState extends State<SmsTrackingPage> {
                     const RequestSmsTrackingPermission(),
                   );
                 }
+              },
+            ),
+          ),
+
+        if (overview.hasSmsPermission && !overview.hasNotificationPermission)
+          Padding(
+            padding: EdgeInsets.only(bottom: 14.h),
+            child: PermissionExplanationCard(
+              title: 'Enable Transaction Notifications',
+              description: 'Allow notifications so SpendTrack can alert you immediately when a bank debit or credit SMS arrives.',
+              assurances: const [
+                'Instant offline notification when money is debited or credited',
+                'Tap any alert to view the transaction in SpendTrack',
+              ],
+              primaryLabel: 'Allow Notifications',
+              onPrimaryTap: () {
+                context.read<SmsTrackingBloc>().add(
+                  const RequestNotificationTrackingPermission(),
+                );
               },
             ),
           ),

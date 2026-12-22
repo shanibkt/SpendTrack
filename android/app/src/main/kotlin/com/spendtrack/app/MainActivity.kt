@@ -1,11 +1,7 @@
 package com.spendtrack.app
 
 import android.Manifest
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -13,8 +9,6 @@ import android.provider.Settings
 import android.provider.Telephony
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import androidx.core.app.NotificationCompat
-import androidx.core.app.NotificationManagerCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -27,10 +21,11 @@ class MainActivity : FlutterActivity() {
         private const val CHANNEL = "com.spendtrack.app/sms"
         private const val STREAM_CHANNEL = "com.spendtrack.app/sms_stream"
         private const val SMS_PERMISSION_REQUEST_CODE = 4207
+        private const val NOTIFICATION_PERMISSION_REQUEST_CODE = 4208
     }
 
     private var pendingPermissionResult: MethodChannel.Result? = null
-    private var smsReceiver: SmsBroadcastReceiver? = null
+    private var pendingNotificationResult: MethodChannel.Result? = null
     private var smsEventSink: EventChannel.EventSink? = null
     private val smsQueryExecutor: ExecutorService = Executors.newSingleThreadExecutor()
 
@@ -41,33 +36,57 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "checkSmsPermission" -> {
-                        val granted = hasReadSmsPermission()
+                        val granted = hasSmsPermissions()
                         result.success(if (granted) "granted" else "denied")
                     }
 
                     "requestSmsPermission" -> {
-                        if (hasReadSmsPermission()) {
-                            result.success("granted")
-                        } else if (pendingPermissionResult != null) {
+                        if (pendingPermissionResult != null) {
                             result.error("IN_PROGRESS", "Permission request already active", null)
+                            return@setMethodCallHandler
+                        }
+                        val missing = mutableListOf<String>()
+                        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) {
+                            missing.add(Manifest.permission.READ_SMS)
+                        }
+                        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECEIVE_SMS) != PackageManager.PERMISSION_GRANTED) {
+                            missing.add(Manifest.permission.RECEIVE_SMS)
+                        }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            !NotificationHelper.hasNotificationPermission(this)
+                        ) {
+                            missing.add(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+
+                        if (missing.isEmpty()) {
+                            result.success("granted")
                         } else {
                             pendingPermissionResult = result
-                            val permissionsToRequest = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                arrayOf(
-                                    Manifest.permission.READ_SMS,
-                                    Manifest.permission.RECEIVE_SMS,
-                                    Manifest.permission.POST_NOTIFICATIONS
-                                )
-                            } else {
-                                arrayOf(
-                                    Manifest.permission.READ_SMS,
-                                    Manifest.permission.RECEIVE_SMS
-                                )
-                            }
                             ActivityCompat.requestPermissions(
                                 this,
-                                permissionsToRequest,
+                                missing.toTypedArray(),
                                 SMS_PERMISSION_REQUEST_CODE
+                            )
+                        }
+                    }
+
+                    "checkNotificationPermission" -> {
+                        result.success(NotificationHelper.hasNotificationPermission(this))
+                    }
+
+                    "requestNotificationPermission" -> {
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                            NotificationHelper.hasNotificationPermission(this)
+                        ) {
+                            result.success(true)
+                        } else if (pendingNotificationResult != null) {
+                            result.success(false)
+                        } else {
+                            pendingNotificationResult = result
+                            ActivityCompat.requestPermissions(
+                                this,
+                                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                                NOTIFICATION_PERMISSION_REQUEST_CODE
                             )
                         }
                     }
@@ -125,10 +144,15 @@ class MainActivity : FlutterActivity() {
                         }
                     }
 
+                    "drainPendingSms" -> {
+                        val drained = SmsBroadcastReceiver.drainPendingSms(this)
+                        result.success(drained)
+                    }
+
                     "showTransactionNotification" -> {
                         val title = call.argument<String>("title") ?: "SpendTrack"
                         val message = call.argument<String>("message") ?: "New transaction detected"
-                        showAndroidNotification(title, message)
+                        NotificationHelper.showTransactionNotification(this, title, message)
                         result.success(null)
                     }
 
@@ -140,56 +164,34 @@ class MainActivity : FlutterActivity() {
             .setStreamHandler(object : EventChannel.StreamHandler {
                 override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
                     smsEventSink = events
-                    registerLiveSmsReceiver()
+                    SmsBroadcastReceiver.liveSmsListener = { payload ->
+                        runOnUiThread {
+                            smsEventSink?.success(payload)
+                        }
+                    }
                 }
 
                 override fun onCancel(arguments: Any?) {
-                    unregisterLiveSmsReceiver()
+                    SmsBroadcastReceiver.liveSmsListener = null
                     smsEventSink = null
                 }
             })
     }
 
-    private fun registerLiveSmsReceiver() {
-        if (smsReceiver != null) return
-        val receiver = SmsBroadcastReceiver { payload ->
-            runOnUiThread {
-                smsEventSink?.success(payload)
-            }
-        }
-        val filter = IntentFilter(Telephony.Sms.Intents.SMS_RECEIVED_ACTION)
-        // Require system BROADCAST_SMS permission so untrusted apps cannot spoof bank SMS intents
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(
-                receiver,
-                filter,
-                Manifest.permission.BROADCAST_SMS,
-                null,
-                RECEIVER_EXPORTED
-            )
-        } else {
-            @Suppress("DEPRECATION")
-            registerReceiver(
-                receiver,
-                filter,
-                Manifest.permission.BROADCAST_SMS,
-                null
-            )
-        }
-        smsReceiver = receiver
+    override fun onResume() {
+        super.onResume()
+        SmsBroadcastReceiver.isAppForeground = true
     }
 
-    private fun unregisterLiveSmsReceiver() {
-        val receiver = smsReceiver ?: return
-        try {
-            unregisterReceiver(receiver)
-        } catch (_: Exception) {
-        }
-        smsReceiver = null
+    override fun onPause() {
+        SmsBroadcastReceiver.isAppForeground = false
+        super.onPause()
     }
 
     override fun onDestroy() {
-        unregisterLiveSmsReceiver()
+        SmsBroadcastReceiver.isAppForeground = false
+        SmsBroadcastReceiver.liveSmsListener = null
+        smsEventSink = null
         smsQueryExecutor.shutdownNow()
         super.onDestroy()
     }
@@ -199,6 +201,18 @@ class MainActivity : FlutterActivity() {
             this,
             Manifest.permission.READ_SMS
         ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun hasSmsPermissions(): Boolean {
+        val readGranted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.READ_SMS
+        ) == PackageManager.PERMISSION_GRANTED
+        val receiveGranted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECEIVE_SMS
+        ) == PackageManager.PERMISSION_GRANTED
+        return readGranted && receiveGranted
     }
 
     override fun onRequestPermissionsResult(
@@ -211,18 +225,24 @@ class MainActivity : FlutterActivity() {
             val result = pendingPermissionResult
             pendingPermissionResult = null
             if (result != null) {
-                val granted = grantResults.isNotEmpty() &&
-                    grantResults[0] == PackageManager.PERMISSION_GRANTED
-                if (granted) {
+                if (hasSmsPermissions()) {
                     result.success("granted")
                 } else {
-                    val permanentlyDenied = !ActivityCompat.shouldShowRequestPermissionRationale(
-                        this,
-                        Manifest.permission.READ_SMS
-                    )
+                    val permanentlyDenied =
+                        !ActivityCompat.shouldShowRequestPermissionRationale(
+                            this,
+                            Manifest.permission.READ_SMS
+                        ) && !ActivityCompat.shouldShowRequestPermissionRationale(
+                            this,
+                            Manifest.permission.RECEIVE_SMS
+                        )
                     result.success(if (permanentlyDenied) "permanentlyDenied" else "denied")
                 }
             }
+        } else if (requestCode == NOTIFICATION_PERMISSION_REQUEST_CODE) {
+            val result = pendingNotificationResult
+            pendingNotificationResult = null
+            result?.success(NotificationHelper.hasNotificationPermission(this))
         }
     }
 
@@ -342,43 +362,5 @@ class MainActivity : FlutterActivity() {
             "nextOffset" to nextOffset,
             "hasMore" to hasMore
         )
-    }
-
-    private fun showAndroidNotification(title: String, message: String) {
-        val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val channelId = "transaction_alerts"
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                channelId,
-                "Transaction Alerts",
-                NotificationManager.IMPORTANCE_DEFAULT
-            ).apply {
-                description = "Notifications for auto-detected bank SMS transactions"
-            }
-            notificationManager.createNotificationChannel(channel)
-        }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(
-                    this,
-                    Manifest.permission.POST_NOTIFICATIONS
-                ) != PackageManager.PERMISSION_GRANTED
-            ) {
-                return
-            }
-        }
-
-        val builder = NotificationCompat.Builder(this, channelId)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle(title)
-            .setContentText(message)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setAutoCancel(true)
-
-        try {
-            NotificationManagerCompat.from(this).notify(System.currentTimeMillis().toInt(), builder.build())
-        } catch (_: SecurityException) {
-        }
     }
 }

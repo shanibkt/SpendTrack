@@ -9,12 +9,14 @@ class RawSmsMessage {
   final String sender;
   final String body;
   final DateTime receivedAt;
+  final bool notificationShown;
 
   const RawSmsMessage({
     required this.id,
     required this.sender,
     required this.body,
     required this.receivedAt,
+    this.notificationShown = false,
   });
 }
 
@@ -35,13 +37,19 @@ class SmsParserEngine {
   SmsParserEngine._();
 
   static final RegExp _amountRegex = RegExp(
-    r'(?:INR|Rs\.?|₹)\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)',
+    r'(?:INR\.?|Rs\.?|₹)\s*[:\-]?\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)',
+    caseSensitive: false,
+    dotAll: true,
+  );
+
+  static final RegExp _amountAfterActionRegex = RegExp(
+    r'(?:debited|credited|spent|paid|deducted|withdrawn|sent|transferred)\s+(?:by|for|with|of|amount)?\s*[:\-]?\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)',
     caseSensitive: false,
     dotAll: true,
   );
 
   static final RegExp _balanceRegex = RegExp(
-    r'(?:Avl\.?\s*Bal(?:ance)?|Available\s*Bal(?:ance)?|Clear\s*Bal(?:ance)?|Bal(?:ance)?)(?:\s+(?:in|of|for)\s+[^.\n]{1,40}?)?\s*(?:is|:)?\s*(?:INR|Rs\.?|₹)\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)',
+    r'(?:Avl\.?\s*Bal(?:ance)?|Available\s*Bal(?:ance)?|Clear\s*Bal(?:ance)?|Bal(?:ance)?)(?:\s+(?:in|of|for)\s+[^.\n]{1,40}?)?\s*(?:is|:)?\s*(?:INR\.?|Rs\.?|₹)\s*[:\-]?\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)',
     caseSensitive: false,
     dotAll: true,
   );
@@ -87,6 +95,7 @@ class SmsParserEngine {
     'total due',
     'bill generated',
     'bill is generated',
+    'is generated',
     'statement generated',
     'mandate setup',
     'no debit made',
@@ -134,6 +143,7 @@ class SmsParserEngine {
     'withdrawn',
     'sent',
     'purchase',
+    'transferred',
   ];
 
   static ParsedSmsOutcome parse({
@@ -180,10 +190,17 @@ class SmsParserEngine {
     final looksFinancial =
         lower.contains('a/c') ||
         lower.contains('acct') ||
+        lower.contains('account') ||
         lower.contains('card') ||
         lower.contains('upi') ||
         lower.contains('inr') ||
-        lower.contains('rs.');
+        lower.contains('rs.') ||
+        lower.contains('rs ') ||
+        lower.contains('rs:') ||
+        sms.body.contains('₹') ||
+        lower.contains('imps') ||
+        lower.contains('neft') ||
+        lower.contains('rtgs');
 
     if (matchedSender == null && !looksFinancial) {
       return ParsedSmsOutcome(
@@ -220,7 +237,9 @@ class SmsParserEngine {
         ? sms.body.replaceFirst(balMatch.group(0)!, ' ')
         : sms.body;
 
-    final amountMatch = _amountRegex.firstMatch(bodyWithoutBalance);
+    final amountMatch =
+        _amountRegex.firstMatch(bodyWithoutBalance) ??
+        _amountAfterActionRegex.firstMatch(bodyWithoutBalance);
     if (amountMatch == null) {
       // Balance-only alert without transaction amount should be ignored, not flagged
       if (availableBalance != null) {
@@ -357,7 +376,13 @@ class SmsParserEngine {
     final lower = candidate.toLowerCase().trim();
     if (lower.isEmpty) return true;
     if (RegExp(
-      r'^(a/c|acct|account|card|xx|\d+)',
+      r'^(a/c|acct|account|card|xx|\*+|\d+)',
+      caseSensitive: false,
+    ).hasMatch(candidate)) {
+      return true;
+    }
+    if (RegExp(
+      r'\b(a/c|acct|account|card|bank)\b',
       caseSensitive: false,
     ).hasMatch(candidate)) {
       return true;
@@ -395,8 +420,7 @@ class SmsParserEngine {
   }
 
   static String _extractMerchant(String body, String txType, String? bankName) {
-    final match = _merchantAfterPreposition.firstMatch(body);
-    if (match != null) {
+    for (final match in _merchantAfterPreposition.allMatches(body)) {
       final candidate = match.group(1)?.trim() ?? '';
       if (!_isInvalidMerchant(candidate)) {
         if (candidate.contains('@')) {

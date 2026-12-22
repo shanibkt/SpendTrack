@@ -39,12 +39,18 @@ class _MainShellPageState extends State<MainShellPage> {
   late final AppLifecycleListener _lifecycleListener;
   StreamSubscription<RawSmsMessage>? _smsSub;
   final SmsTrackingLocalService _smsService = SmsTrackingLocalService();
+  bool _checkedNotificationPrompt = false;
 
   @override
   void initState() {
     super.initState();
     _lifecycleListener = AppLifecycleListener(onResume: _onAppResumed);
     _listenForLiveSms();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _onAppResumed();
+      }
+    });
   }
 
   @override
@@ -75,8 +81,9 @@ class _MainShellPageState extends State<MainShellPage> {
 
   Future<void> _onAppResumed() async {
     if (BackupLocalService.isRestoringOrRecentlyRestored) return;
+    final smsChannel = AndroidSmsChannel();
     if (Platform.isAndroid) {
-      final perm = await AndroidSmsChannel().checkPermission();
+      final perm = await smsChannel.checkPermission();
       if (perm != SmsPermissionStatus.unavailable) {
         await AppSp.setSmsPermissionGranted(
           perm == SmsPermissionStatus.granted,
@@ -85,16 +92,27 @@ class _MainShellPageState extends State<MainShellPage> {
     }
     if (BackupLocalService.isRestoringOrRecentlyRestored) return;
     if (!AppSp.isAutoTrackingEnabled || !AppSp.isSmsPermissionGranted) return;
+
+    if (Platform.isAndroid && !_checkedNotificationPrompt) {
+      _checkedNotificationPrompt = true;
+      final notifGranted = await smsChannel.checkNotificationPermission();
+      if (!notifGranted) {
+        await smsChannel.requestNotificationPermission();
+      }
+    }
+
     try {
+      final pendingAdded = await _smsService.syncPendingIncomingSms();
       final result = await _smsService.scanSmsInbox(
         useFallbackIfEmpty: false,
         incremental: true,
       );
-      if (result.detectedCount > 0 && mounted) {
+      final totalDetected = pendingAdded.length + result.detectedCount;
+      if (totalDetected > 0 && mounted) {
         _refreshAllData();
         CommonMethods.showAppSnackBar(
           context,
-          'Detected ${result.detectedCount} new bank SMS transaction(s)',
+          'Detected $totalDetected new bank SMS transaction(s)',
         );
       }
     } catch (_) {}

@@ -138,6 +138,18 @@ class SeedData {
       createdAt: now,
     ),
     BankSenderModel(senderCode: 'SBIPSG', bankName: 'SBI UPI', createdAt: now),
+    BankSenderModel(senderCode: 'SBIUPI', bankName: 'SBI UPI', createdAt: now),
+    BankSenderModel(
+      senderCode: 'CBSSBI',
+      bankName: 'State Bank of India',
+      createdAt: now,
+    ),
+    BankSenderModel(
+      senderCode: 'ATMSBI',
+      bankName: 'State Bank of India',
+      createdAt: now,
+    ),
+    BankSenderModel(senderCode: 'SBICRD', bankName: 'SBI Card', createdAt: now),
     BankSenderModel(
       senderCode: 'AXISBK',
       bankName: 'Axis Bank',
@@ -175,6 +187,16 @@ class SeedData {
       createdAt: now,
     ),
     BankSenderModel(
+      senderCode: 'BOBSMS',
+      bankName: 'Bank of Baroda',
+      createdAt: now,
+    ),
+    BankSenderModel(
+      senderCode: 'BOBTXN',
+      bankName: 'Bank of Baroda',
+      createdAt: now,
+    ),
+    BankSenderModel(
       senderCode: 'PNBSMS',
       bankName: 'Punjab National Bank',
       createdAt: now,
@@ -182,6 +204,41 @@ class SeedData {
     BankSenderModel(
       senderCode: 'UNIONB',
       bankName: 'Union Bank of India',
+      createdAt: now,
+    ),
+    BankSenderModel(
+      senderCode: 'FEDBNK',
+      bankName: 'Federal Bank',
+      createdAt: now,
+    ),
+    BankSenderModel(
+      senderCode: 'IDBIBK',
+      bankName: 'IDBI Bank',
+      createdAt: now,
+    ),
+    BankSenderModel(
+      senderCode: 'RBLBNK',
+      bankName: 'RBL Bank',
+      createdAt: now,
+    ),
+    BankSenderModel(
+      senderCode: 'AUBANK',
+      bankName: 'AU Small Finance Bank',
+      createdAt: now,
+    ),
+    BankSenderModel(
+      senderCode: 'AIRBNK',
+      bankName: 'Airtel Payments Bank',
+      createdAt: now,
+    ),
+    BankSenderModel(
+      senderCode: 'JIOPAY',
+      bankName: 'Jio Payments Bank',
+      createdAt: now,
+    ),
+    BankSenderModel(
+      senderCode: 'IPPB',
+      bankName: 'India Post Payments Bank',
       createdAt: now,
     ),
   ];
