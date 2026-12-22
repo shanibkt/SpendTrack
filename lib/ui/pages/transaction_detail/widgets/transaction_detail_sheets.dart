@@ -285,6 +285,7 @@ class _EditTransactionSheetState extends State<EditTransactionSheet> {
                   (c) => c.name == _categoryName,
                   orElse: () => widget.categories.last,
                 );
+                final trimmedNote = _notesCtrl.text.trim();
                 Navigator.of(context).pop(
                   widget.transaction.copyWith(
                     merchant: _merchantCtrl.text.trim(),
@@ -294,9 +295,8 @@ class _EditTransactionSheetState extends State<EditTransactionSheet> {
                     categoryName: cat.name,
                     paymentMethod: _paymentMethod,
                     transactionDate: _date,
-                    notes: _notesCtrl.text.trim().isEmpty
-                        ? null
-                        : _notesCtrl.text.trim(),
+                    notes: trimmedNote.isEmpty ? null : trimmedNote,
+                    clearNotes: trimmedNote.isEmpty,
                   ),
                 );
               },
@@ -352,6 +352,118 @@ class _EditTransactionSheetState extends State<EditTransactionSheet> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class EditNoteSheet extends StatefulWidget {
+  final String? initialNote;
+
+  const EditNoteSheet({super.key, this.initialNote});
+
+  @override
+  State<EditNoteSheet> createState() => _EditNoteSheetState();
+}
+
+class _EditNoteSheetState extends State<EditNoteSheet> {
+  late final TextEditingController _noteCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _noteCtrl = TextEditingController(text: widget.initialNote ?? '');
+  }
+
+  @override
+  void dispose() {
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    final hasInitial = (widget.initialNote ?? '').trim().isNotEmpty;
+    return Container(
+      padding: EdgeInsets.fromLTRB(20.w, 12.h, 20.w, 24.h + bottomInset),
+      decoration: BoxDecoration(
+        color: AppColor.surface(context),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28.r)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Center(
+            child: Container(
+              width: 40.w,
+              height: 4.h,
+              decoration: BoxDecoration(
+                color: AppColor.divider(context),
+                borderRadius: BorderRadius.circular(10.r),
+              ),
+            ),
+          ),
+          SizedBox(height: 16.h),
+          appTextView(
+            hasInitial ? 'Edit Note' : 'Add Note',
+            fontSize: 18.sp,
+            fontWeight: FontWeight.w700,
+            color: AppColor.primaryText(context),
+          ),
+          SizedBox(height: 12.h),
+          TextField(
+            controller: _noteCtrl,
+            autofocus: true,
+            maxLines: 3,
+            style: TextStyle(
+              fontSize: 13.5.sp,
+              fontWeight: FontWeight.w500,
+              color: AppColor.primaryText(context),
+            ),
+            decoration: InputDecoration(
+              hintText: 'Add a note for this transaction...',
+              filled: true,
+              fillColor: AppColor.background(context),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14.r),
+                borderSide: BorderSide(color: AppColor.divider(context)),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14.r),
+                borderSide: BorderSide(color: AppColor.divider(context)),
+              ),
+              contentPadding: EdgeInsets.symmetric(
+                horizontal: 14.w,
+                vertical: 12.h,
+              ),
+            ),
+          ),
+          SizedBox(height: 16.h),
+          Row(
+            children: [
+              if (hasInitial) ...[
+                Expanded(
+                  child: appButton(
+                    onPressed: () => Navigator.of(context).pop(''),
+                    label: 'Clear Note',
+                    variant: AppButtonVariant.danger,
+                  ),
+                ),
+                SizedBox(width: 10.w),
+              ],
+              Expanded(
+                flex: 2,
+                child: appButton(
+                  onPressed: () =>
+                      Navigator.of(context).pop(_noteCtrl.text.trim()),
+                  label: 'Save Note',
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

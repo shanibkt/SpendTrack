@@ -1,7 +1,9 @@
 import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:spend_track/main.dart';
 import 'package:spend_track/service/local_service/app_database.dart';
+import 'package:spend_track/ui/widgets/transaction_card.dart';
 import 'package:spend_track/util/app_sp.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -107,5 +109,20 @@ void main() {
       find.text('Add Expense'),
     );
     expect(fabParagraph.didExceedMaxLines, isFalse);
+
+    // Scroll to Recent Transactions, open a transaction without notes, and verify Notes row + Add action
+    await tester.scrollUntilVisible(
+      find.text('Recent Transactions'),
+      300.0,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -180));
+    await tester.pump();
+    await tester.tap(find.byType(TransactionCard).first);
+    await _pumpUntilFound(tester, find.text('Detection Source'));
+    await tester.ensureVisible(find.text('Notes'));
+    expect(find.text('Notes'), findsOneWidget);
+    expect(find.text('No notes added'), findsOneWidget);
+    expect(find.text('Add'), findsOneWidget);
   });
 }

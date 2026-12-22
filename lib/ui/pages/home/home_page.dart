@@ -214,12 +214,17 @@ class _HomePageState extends State<HomePage> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      appTextView(
-                        'Recent Transactions',
-                        fontSize: 16.sp,
-                        fontWeight: FontWeight.w600,
-                        color: AppColor.primaryText(context),
+                      Expanded(
+                        child: appTextView(
+                          'Recent Transactions',
+                          fontSize: 16.sp,
+                          fontWeight: FontWeight.w600,
+                          color: AppColor.primaryText(context),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
+                      SizedBox(width: 8.w),
                       appButton(
                         onPressed: () => widget.onSwitchTab(1),
                         label: 'View All',

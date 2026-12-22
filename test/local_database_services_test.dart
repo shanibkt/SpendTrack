@@ -575,4 +575,34 @@ void main() {
     );
     expect(insights.monthlyExpenses, 250.75);
   });
+
+  test('supports adding, updating, and clearing transaction notes', () async {
+    final txService = TransactionLocalService();
+    final now = DateTime.now();
+    final id = await txService.insertTransaction(
+      TransactionModel(
+        amount: 50,
+        type: AppConstants.typeExpense,
+        categoryName: 'Bills & Utilities',
+        merchant: 'hair cut',
+        transactionDate: now,
+        notes: 'hair cut',
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+
+    final loaded = await txService.fetchTransactionById(id);
+    expect(loaded?.notes, 'hair cut');
+
+    await txService.updateTransaction(
+      loaded!.copyWith(notes: 'hair cut & trim'),
+    );
+    final updated = await txService.fetchTransactionById(id);
+    expect(updated?.notes, 'hair cut & trim');
+
+    await txService.updateTransaction(updated!.copyWith(clearNotes: true));
+    final cleared = await txService.fetchTransactionById(id);
+    expect(cleared?.notes, isNull);
+  });
 }

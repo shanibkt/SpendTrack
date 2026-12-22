@@ -131,6 +131,7 @@ class TransactionModel extends Equatable {
     String? smsSender,
     String? smsHash,
     String? notes,
+    bool clearNotes = false,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -151,7 +152,7 @@ class TransactionModel extends Equatable {
       originalSms: originalSms ?? this.originalSms,
       smsSender: smsSender ?? this.smsSender,
       smsHash: smsHash ?? this.smsHash,
-      notes: notes ?? this.notes,
+      notes: clearNotes ? null : (notes ?? this.notes),
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );

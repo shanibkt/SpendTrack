@@ -289,10 +289,45 @@ class _TransactionDetailPageState extends State<TransactionDetailPage> {
                     ? 'Auto-detected via SMS (${tx.smsSender ?? 'Bank'})'
                     : 'Manual Entry',
               ),
-              if (tx.notes != null && tx.notes!.isNotEmpty) ...[
-                Divider(height: 22.h),
-                _DetailRow(label: 'Notes', value: tx.notes!),
-              ],
+              Divider(height: 22.h),
+              _DetailRow(
+                label: 'Notes',
+                value: (tx.notes != null && tx.notes!.trim().isNotEmpty)
+                    ? tx.notes!.trim()
+                    : 'No notes added',
+                valueColor: (tx.notes != null && tx.notes!.trim().isNotEmpty)
+                    ? null
+                    : AppColor.secondaryText(context),
+                trailing: appButton(
+                  onPressed: () async {
+                    final updatedNote = await showModalBottomSheet<String>(
+                      context: context,
+                      isScrollControlled: true,
+                      backgroundColor: Colors.transparent,
+                      builder: (_) => EditNoteSheet(initialNote: tx.notes),
+                    );
+                    if (updatedNote != null && context.mounted) {
+                      final trimmed = updatedNote.trim();
+                      context.read<TransactionDetailBloc>().add(
+                        UpdateTransactionDetail(
+                          tx.copyWith(
+                            notes: trimmed.isEmpty ? null : trimmed,
+                            clearNotes: trimmed.isEmpty,
+                          ),
+                        ),
+                      );
+                    }
+                  },
+                  label: (tx.notes != null && tx.notes!.trim().isNotEmpty)
+                      ? 'Edit'
+                      : 'Add',
+                  variant: AppButtonVariant.ghost,
+                  height: 28.h,
+                  padding: EdgeInsets.symmetric(horizontal: 8.w),
+                  fontSize: 12.sp,
+                  foregroundColor: AppColor.premiumBlue,
+                ),
+              ),
             ],
           ),
         ),
@@ -398,8 +433,14 @@ class _DetailRow extends StatelessWidget {
   final String label;
   final String value;
   final Widget? trailing;
+  final Color? valueColor;
 
-  const _DetailRow({required this.label, required this.value, this.trailing});
+  const _DetailRow({
+    required this.label,
+    required this.value,
+    this.trailing,
+    this.valueColor,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -425,7 +466,7 @@ class _DetailRow extends StatelessWidget {
                   value,
                   fontSize: 13.sp,
                   fontWeight: FontWeight.w600,
-                  color: AppColor.primaryText(context),
+                  color: valueColor ?? AppColor.primaryText(context),
                   textAlign: TextAlign.right,
                 ),
               ),

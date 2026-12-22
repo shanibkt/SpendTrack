@@ -125,39 +125,21 @@ class TransactionCard extends StatelessWidget {
                   ],
                 ),
                 SizedBox(height: 4.h),
-                Row(
-                  children: [
-                    appTextView(
-                      CommonMethods.formatTime(transaction.transactionDate),
-                      fontSize: 11.5.sp,
-                      fontWeight: FontWeight.w500,
-                      color: AppColor.secondaryText(context),
-                    ),
+                appTextView(
+                  [
+                    CommonMethods.formatTime(transaction.transactionDate),
                     if (transaction.accountMask != null &&
-                        transaction.accountMask!.isNotEmpty) ...[
-                      appTextView(
-                        ' • ${transaction.accountMask!}',
-                        fontSize: 11.5.sp,
-                        fontWeight: FontWeight.w500,
-                        color: AppColor.secondaryText(context),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
+                        transaction.accountMask!.isNotEmpty)
+                      transaction.accountMask!,
                     if (transaction.notes != null &&
-                        transaction.notes!.isNotEmpty) ...[
-                      Flexible(
-                        child: appTextView(
-                          ' • ${transaction.notes!}',
-                          fontSize: 11.5.sp,
-                          fontWeight: FontWeight.w500,
-                          color: AppColor.secondaryText(context),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ],
+                        transaction.notes!.trim().isNotEmpty)
+                      transaction.notes!.trim(),
+                  ].join(' • '),
+                  fontSize: 11.5.sp,
+                  fontWeight: FontWeight.w500,
+                  color: AppColor.secondaryText(context),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ],
             ),
