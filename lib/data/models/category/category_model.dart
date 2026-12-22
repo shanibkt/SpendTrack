@@ -23,13 +23,15 @@ class CategoryModel extends Equatable {
   });
 
   factory CategoryModel.fromMap(Map<String, Object?> map) => CategoryModel(
-    id: map[AppDbConstants.colId] as String?,
-    name: map[AppDbConstants.colName] as String,
-    iconKey: map[AppDbConstants.colIconCode] as String,
-    colorHex: map[AppDbConstants.colColorHex] as String,
-    isDefault: (map[AppDbConstants.colIsDefault] as int? ?? 0) == 1,
-    sortOrder: map[AppDbConstants.colSortOrder] as int? ?? 0,
-    createdAt: DateTime.parse(map[AppDbConstants.colCreatedAt] as String),
+    id: map[AppDbConstants.colId]?.toString(),
+    name: (map[AppDbConstants.colName] as String?) ?? 'Other',
+    iconKey: (map[AppDbConstants.colIconCode] as String?) ?? 'other',
+    colorHex: (map[AppDbConstants.colColorHex] as String?) ?? '#8791A3',
+    isDefault: ((map[AppDbConstants.colIsDefault] as num?)?.toInt() ?? 0) == 1,
+    sortOrder: (map[AppDbConstants.colSortOrder] as num?)?.toInt() ?? 0,
+    createdAt:
+        DateTime.tryParse(map[AppDbConstants.colCreatedAt]?.toString() ?? '') ??
+        DateTime.now(),
   );
 
   Map<String, Object?> toMap() => {

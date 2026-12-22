@@ -108,7 +108,7 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
 
     on<RestoreBackupFromJson>((event, emit) async {
       try {
-        final count = await _backupService.restoreBackupFromJson(
+        final count = await _backupService.restoreBackupFromContent(
           event.jsonContent,
         );
         emit(SettingsActionSuccess('Imported $count transactions'));
@@ -116,6 +116,19 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
         emit(SettingsError(e.message));
       } catch (_) {
         emit(const SettingsError('Backup restoration failed'));
+      }
+    });
+
+    on<RestoreBackupFromCsv>((event, emit) async {
+      try {
+        final count = await _backupService.restoreBackupFromCsv(
+          event.csvContent,
+        );
+        emit(SettingsActionSuccess('Restored $count transactions from CSV'));
+      } on LocalException catch (e) {
+        emit(SettingsError(e.message));
+      } catch (_) {
+        emit(const SettingsError('CSV restoration failed'));
       }
     });
 

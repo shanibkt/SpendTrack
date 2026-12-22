@@ -19,11 +19,13 @@ class BankSenderModel extends Equatable {
   });
 
   factory BankSenderModel.fromMap(Map<String, Object?> map) => BankSenderModel(
-    id: map[AppDbConstants.colId] as String?,
-    senderCode: map[AppDbConstants.colSenderCode] as String,
-    bankName: map[AppDbConstants.colBankName] as String,
-    isEnabled: (map[AppDbConstants.colIsEnabled] as int? ?? 1) == 1,
-    createdAt: DateTime.parse(map[AppDbConstants.colCreatedAt] as String),
+    id: map[AppDbConstants.colId]?.toString(),
+    senderCode: (map[AppDbConstants.colSenderCode] as String?) ?? '',
+    bankName: (map[AppDbConstants.colBankName] as String?) ?? '',
+    isEnabled: ((map[AppDbConstants.colIsEnabled] as num?)?.toInt() ?? 1) == 1,
+    createdAt:
+        DateTime.tryParse(map[AppDbConstants.colCreatedAt]?.toString() ?? '') ??
+        DateTime.now(),
   );
 
   Map<String, Object?> toMap() => {

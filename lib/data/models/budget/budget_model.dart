@@ -24,14 +24,16 @@ class BudgetModel extends Equatable {
   });
 
   factory BudgetModel.fromMap(Map<String, Object?> map) => BudgetModel(
-    id: map[AppDbConstants.colId] as String?,
-    categoryId: map[AppDbConstants.colCategoryId] as String?,
-    categoryName: map[AppDbConstants.colCategoryName] as String,
-    limitAmount: MoneyMath.fromPaise(map[AppDbConstants.colLimitAmount] as int),
-    monthKey: map[AppDbConstants.colMonthKey] as String,
+    id: map[AppDbConstants.colId]?.toString(),
+    categoryId: map[AppDbConstants.colCategoryId]?.toString(),
+    categoryName: (map[AppDbConstants.colCategoryName] as String?) ?? 'Other',
+    limitAmount: MoneyMath.fromDbPaise(map[AppDbConstants.colLimitAmount]),
+    monthKey: (map[AppDbConstants.colMonthKey] as String?) ?? '',
     alertThreshold:
         (map[AppDbConstants.colAlertThreshold] as num?)?.toDouble() ?? 0.8,
-    createdAt: DateTime.parse(map[AppDbConstants.colCreatedAt] as String),
+    createdAt:
+        DateTime.tryParse(map[AppDbConstants.colCreatedAt]?.toString() ?? '') ??
+        DateTime.now(),
   );
 
   Map<String, Object?> toMap() => {

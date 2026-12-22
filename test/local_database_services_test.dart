@@ -100,7 +100,7 @@ void main() {
           updatedAt: now,
         ),
       );
-      expect(id, greaterThan(0));
+      expect(id, isNotEmpty);
 
       final fetched = await txService.fetchTransactionById(id);
       await txService.updateTransaction(
@@ -458,5 +458,121 @@ void main() {
     await AppDatabase().closeDatabase();
     AppDatabase().configureTestPath(inMemoryDatabasePath);
     await tempDir.delete(recursive: true);
+  });
+
+  test('restores Budgetify 10-column CSV export including quoted notes, duplicate timestamps, and new categories', () async {
+    final backupService = BackupLocalService();
+    const csvSample = '\uFEFFMonth,Date,Time,Type,Amount,Category,Merchant,Account,Bank,Notes\n'
+        'December 2026,21 Dec 2026,20:03,Debit,30.00,Tea & Snack,,,Airtel Payments Bank,\n'
+        'December 2026,21 Dec 2026,13:12,Debit,509.00,Shopping,UPI Transfer,XX931,Canara Bank,\n'
+        'December 2026,18 Dec 2026,13:52,Debit,200.00,Food & Dining,,,Manual entry,\n'
+        'December 2026,16 Dec 2026,23:00,Credit,54.00,Bills & Utilities,,,Airtel Payments Bank,\n'
+        'December 2026,16 Dec 2026,23:00,Credit,54.00,Bills & Utilities,,,Airtel Payments Bank,\n'
+        'December 2026,16 Dec 2026,10:45,Credit,38.25,Bills & Utilities,,,Airtel Payments Bank,\n'
+        'December 2026,15 Dec 2026,11:00,Debit,120.50,,,,Airtel Payments Bank,"assignment, record thah"\n';
+
+    final imported = await backupService.restoreBackupFromCsv(csvSample);
+    expect(imported, 7);
+
+    final cats = await CategoryLocalService().fetchCategories();
+    expect(cats.any((c) => c.name == 'Tea & Snack'), isTrue);
+
+    final txBundle = await TransactionLocalService().fetchTransactions(
+      filter: const TransactionFilter(datePreset: 'all'),
+      perPage: 50,
+    );
+    expect(txBundle.transactions.length, 7);
+    expect(txBundle.totalIncome, 146.25); // 54 + 54 + 38.25
+    expect(txBundle.totalExpense, 859.50); // 30 + 509 + 200 + 120.50
+
+    final notesTx = txBundle.transactions.firstWhere(
+      (t) => t.notes == 'assignment, record thah',
+    );
+    expect(notesTx.categoryName, 'Other');
+    expect(notesTx.amount, 120.50);
+
+    final manualTx = txBundle.transactions.firstWhere(
+      (t) => t.amount == 200.00,
+    );
+    expect(manualTx.detectionSource, AppConstants.sourceManual);
+    expect(manualTx.bankName, isNull);
+    expect(manualTx.paymentMethod, 'Cash');
+
+    final shoppingTx = txBundle.transactions.firstWhere(
+      (t) => t.categoryName == 'Shopping',
+    );
+    expect(shoppingTx.merchant, 'UPI Transfer');
+    expect(shoppingTx.accountMask, 'XX931');
+    expect(shoppingTx.bankName, 'Canara Bank');
+
+    // Verify exportTransactionsCsv format and round-trip compatibility
+    final exportedCsv = await backupService.buildTransactionsCsvContent();
+    expect(
+      exportedCsv,
+      contains('Month,Date,Time,Type,Amount,Category,Merchant,Account,Bank,Notes'),
+    );
+    expect(exportedCsv, contains('120.50'));
+    expect(exportedCsv, contains('"assignment, record thah"'));
+
+    final roundTripCount = await backupService.restoreBackupFromCsv(exportedCsv);
+    expect(roundTripCount, 7);
+
+    // Verify full real export file if present in workspace
+    final fullCsvFile = File('budgetify_export_20261222_1316.csv');
+    if (await fullCsvFile.exists()) {
+      final fullCount = await backupService.restoreBackupFromFile(
+        fullCsvFile.path,
+      );
+      expect(fullCount, 974);
+
+      final dash = await DashboardLocalService().fetchDashboardSummary(
+        monthKey: '2026-12',
+      );
+      expect(dash.monthlyExpense, greaterThan(0));
+      expect(dash.monthlyIncome, greaterThan(0));
+    }
+  });
+
+  test('dashboard & insights tolerate legacy REAL/double balance values and compute exact rupee totals', () async {
+    final db = await AppDatabase().database;
+    await db.insert(AppDbConstants.tableAccounts, {
+      AppDbConstants.colId: 'acc-double-test',
+      AppDbConstants.colAccountMask: 'XX4821',
+      AppDbConstants.colBankName: 'HDFC Bank',
+      AppDbConstants.colLatestBalance: 500000.0, // legacy REAL in SQLite
+      AppDbConstants.colBalanceUpdatedAt: DateTime.now().toIso8601String(),
+    });
+
+    final now = DateTime.now();
+    await TransactionLocalService().insertTransaction(
+      TransactionModel(
+        amount: 250.75,
+        type: AppConstants.typeExpense,
+        categoryName: 'Food & Dining',
+        merchant: 'Cafe Test',
+        transactionDate: now,
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+
+    final dash = await DashboardLocalService().fetchDashboardSummary(
+      monthKey: CommonMethods.currentMonthKey(now),
+    );
+    expect(dash.availableBalance, 5000.0);
+    expect(dash.monthlyExpense, 250.75);
+
+    final catSummaries = await CategoryLocalService().fetchCategorySummaries(
+      monthKey: CommonMethods.currentMonthKey(now),
+    );
+    final foodSummary = catSummaries.firstWhere(
+      (c) => c.category.name == 'Food & Dining',
+    );
+    expect(foodSummary.spentAmount, 250.75);
+
+    final insights = await InsightsLocalService().fetchInsights(
+      period: InsightsPeriod.monthly,
+    );
+    expect(insights.monthlyExpenses, 250.75);
   });
 }

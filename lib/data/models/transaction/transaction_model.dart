@@ -55,16 +55,19 @@ class TransactionModel extends Equatable {
 
   factory TransactionModel.fromMap(Map<String, Object?> map) =>
       TransactionModel(
-        id: map[AppDbConstants.colId] as String?,
-        amount: MoneyMath.fromPaise(map[AppDbConstants.colAmount] as int),
-        type: map[AppDbConstants.colType] as String,
-        categoryId: map[AppDbConstants.colCategoryId] as String?,
-        categoryName: map[AppDbConstants.colCategoryName] as String,
-        merchant: map[AppDbConstants.colMerchant] as String,
+        id: map[AppDbConstants.colId]?.toString(),
+        amount: MoneyMath.fromDbPaise(map[AppDbConstants.colAmount]),
+        type: (map[AppDbConstants.colType] as String?) ?? AppConstants.typeExpense,
+        categoryId: map[AppDbConstants.colCategoryId]?.toString(),
+        categoryName:
+            (map[AppDbConstants.colCategoryName] as String?) ?? 'Other',
+        merchant: (map[AppDbConstants.colMerchant] as String?) ?? '',
         description: map[AppDbConstants.colDescription] as String?,
-        transactionDate: DateTime.parse(
-          map[AppDbConstants.colTransactionDate] as String,
-        ),
+        transactionDate:
+            DateTime.tryParse(
+              map[AppDbConstants.colTransactionDate]?.toString() ?? '',
+            ) ??
+            DateTime.now(),
         accountMask: map[AppDbConstants.colAccountMask] as String?,
         bankName: map[AppDbConstants.colBankName] as String?,
         paymentMethod: map[AppDbConstants.colPaymentMethod] as String? ?? 'UPI',
@@ -76,8 +79,16 @@ class TransactionModel extends Equatable {
         smsSender: map[AppDbConstants.colSmsSender] as String?,
         smsHash: map[AppDbConstants.colSmsHash] as String?,
         notes: map[AppDbConstants.colNotes] as String?,
-        createdAt: DateTime.parse(map[AppDbConstants.colCreatedAt] as String),
-        updatedAt: DateTime.parse(map[AppDbConstants.colUpdatedAt] as String),
+        createdAt:
+            DateTime.tryParse(
+              map[AppDbConstants.colCreatedAt]?.toString() ?? '',
+            ) ??
+            DateTime.now(),
+        updatedAt:
+            DateTime.tryParse(
+              map[AppDbConstants.colUpdatedAt]?.toString() ?? '',
+            ) ??
+            DateTime.now(),
       );
 
   Map<String, Object?> toMap() => {

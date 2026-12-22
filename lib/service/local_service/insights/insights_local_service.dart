@@ -43,7 +43,9 @@ class InsightsLocalService {
             start.toIso8601String(),
           ],
         );
-        return math.max(0.0, (rows.first['total'] as num?)?.toDouble() ?? 0);
+        return MoneyMath.fromPaise(
+          math.max(0, MoneyMath.paiseFromDb(rows.first['total'])),
+        );
       }
 
       final dailyExpenses = await sumExpenseSince(todayStart);
@@ -90,7 +92,7 @@ class InsightsLocalService {
       int periodRefundPaise = 0;
       for (final row in periodTotals) {
         final t = row['tx_type'] as String? ?? '';
-        final p = MoneyMath.toPaise((row['total'] as num?)?.toDouble() ?? 0);
+        final p = MoneyMath.paiseFromDb(row['total']);
         if (t == AppConstants.typeIncome) {
           periodIncomePaise += p;
         } else if (t == AppConstants.typeExpense) {
@@ -114,8 +116,7 @@ class InsightsLocalService {
       ''',
         [AppConstants.typeIncome, monthStart.toIso8601String()],
       );
-      final monthlyIncome =
-          (monthIncomeRows.first['total'] as num?)?.toDouble() ?? 0;
+      final monthlyIncome = MoneyMath.fromDbPaise(monthIncomeRows.first['total']);
       final monthlySavingsRate = monthlyIncome > 0
           ? ((MoneyMath.subtract(monthlyIncome, monthlyExpenses) /
                         monthlyIncome) *
@@ -165,8 +166,8 @@ class InsightsLocalService {
       final categoryBreakdown = <CategorySpendSummary>[];
       for (final row in catAgg) {
         final name = row['cat_name'] as String? ?? 'Other';
-        final spent = (row['total_spent'] as num?)?.toDouble() ?? 0;
-        final cnt = row['tx_count'] as int? ?? 0;
+        final spent = MoneyMath.fromDbPaise(row['total_spent']);
+        final cnt = (row['tx_count'] as num?)?.toInt() ?? 0;
         final cat =
             catByName[name] ??
             CategoryModel(
@@ -211,8 +212,8 @@ class InsightsLocalService {
           categoryName: catName,
           iconKey: cat?.iconKey ?? 'other',
           colorHex: cat?.colorHex ?? '#4C7DFF',
-          totalAmount: (row['total_spent'] as num?)?.toDouble() ?? 0,
-          transactionCount: row['tx_count'] as int? ?? 0,
+          totalAmount: MoneyMath.fromDbPaise(row['total_spent']),
+          transactionCount: (row['tx_count'] as num?)?.toInt() ?? 0,
         );
       }).toList();
 
@@ -238,8 +239,8 @@ class InsightsLocalService {
             DateTime.tryParse(row['day_str'] as String? ?? '') ?? now;
         return DaySpendItem(
           date: parsed,
-          totalAmount: (row['total_spent'] as num?)?.toDouble() ?? 0,
-          transactionCount: row['tx_count'] as int? ?? 0,
+          totalAmount: MoneyMath.fromDbPaise(row['total_spent']),
+          transactionCount: (row['tx_count'] as num?)?.toInt() ?? 0,
         );
       }).toList();
 
@@ -287,22 +288,22 @@ class InsightsLocalService {
           [key],
         ) as List<Map<String, Object?>>;
 
-        double exp = 0;
-        double inc = 0;
+        int expPaise = 0;
+        int refPaise = 0;
+        int incPaise = 0;
         for (final r in rows) {
           final t = r['tx_type'] as String? ?? '';
-          final v = (r['val'] as num?)?.toDouble() ?? 0;
-          if (t == AppConstants.typeExpense) exp += v;
-          if (t == AppConstants.typeIncome || t == AppConstants.typeRefund) {
-            inc += v;
-          }
+          final p = MoneyMath.paiseFromDb(r['val']);
+          if (t == AppConstants.typeExpense) expPaise += p;
+          if (t == AppConstants.typeRefund) refPaise += p;
+          if (t == AppConstants.typeIncome) incPaise += p;
         }
         points.add(
           DailySpendPoint(
             date: m,
             label: DateFormat('MMM').format(m),
-            expense: exp,
-            income: inc,
+            expense: MoneyMath.fromPaise(math.max(0, expPaise - refPaise)),
+            income: MoneyMath.fromPaise(incPaise),
           ),
         );
       }
@@ -343,7 +344,7 @@ class InsightsLocalService {
         int incPaise = 0;
         for (final r in rows) {
           final t = r['tx_type'] as String? ?? '';
-          final p = MoneyMath.toPaise((r['val'] as num?)?.toDouble() ?? 0);
+          final p = MoneyMath.paiseFromDb(r['val']);
           if (t == AppConstants.typeExpense) expPaise += p;
           if (t == AppConstants.typeRefund) refPaise += p;
           if (t == AppConstants.typeIncome) incPaise += p;
@@ -389,7 +390,7 @@ class InsightsLocalService {
       int incPaise = 0;
       for (final r in rows) {
         final t = r['tx_type'] as String? ?? '';
-        final p = MoneyMath.toPaise((r['val'] as num?)?.toDouble() ?? 0);
+        final p = MoneyMath.paiseFromDb(r['val']);
         if (t == AppConstants.typeExpense) expPaise += p;
         if (t == AppConstants.typeRefund) refPaise += p;
         if (t == AppConstants.typeIncome) incPaise += p;

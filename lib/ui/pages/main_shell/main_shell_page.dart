@@ -170,8 +170,8 @@ class _MainShellPageState extends State<MainShellPage> {
               variant: AppButtonVariant.fab,
               icon: Icons.add_rounded,
               label: 'Add Expense',
-              width: 154.w,
               height: 52.h,
+              padding: EdgeInsets.symmetric(horizontal: 18.w, vertical: 12.h),
               tooltip: 'Add Manual Expense',
             )
           : null,

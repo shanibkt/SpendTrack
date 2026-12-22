@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:sqflite/sqflite.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../../data/models/category/category_model.dart';
 import '../../../data/models/sms_tracking/bank_sender_model.dart';
@@ -10,6 +11,7 @@ import '../../../util/app_constants.dart';
 import '../../../util/app_db_constants.dart';
 import '../../../util/app_sp.dart';
 import '../../../util/common_methods.dart';
+import '../../../util/money_math.dart';
 import '../app_database.dart';
 import '../local_exception.dart';
 import '../sms/android_sms_channel.dart';
@@ -61,7 +63,7 @@ class SmsTrackingLocalService {
 
       for (final row in logStatsRows) {
         final s = row['status'] as String? ?? '';
-        final cnt = row['cnt'] as int? ?? 0;
+        final cnt = (row['cnt'] as num?)?.toInt() ?? 0;
         switch (s) {
           case AppConstants.smsStatusParsed:
             parsed = cnt;
@@ -87,7 +89,7 @@ class SmsTrackingLocalService {
       ''',
         [AppConstants.sourceSms],
       );
-      final smsTxCount = smsTxRows.first['cnt'] as int? ?? 0;
+      final smsTxCount = (smsTxRows.first['cnt'] as num?)?.toInt() ?? 0;
       final validTx = smsTxCount > parsed ? smsTxCount : parsed;
       final totalAnalyzed = validTx + ignored + unrecognized + duplicate;
 
@@ -202,9 +204,10 @@ class SmsTrackingLocalService {
       }
     }
     await db.insert(AppDbConstants.tableAccounts, {
+      AppDbConstants.colId: const Uuid().v4(),
       AppDbConstants.colAccountMask: tx.accountMask,
       AppDbConstants.colBankName: tx.bankName,
-      AppDbConstants.colLatestBalance: balance,
+      AppDbConstants.colLatestBalance: MoneyMath.toPaise(balance),
       AppDbConstants.colBalanceUpdatedAt: tx.transactionDate.toIso8601String(),
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
@@ -213,6 +216,7 @@ class SmsTrackingLocalService {
     DatabaseExecutor db,
     TransactionModel tx,
   ) async {
+    final amountPaise = MoneyMath.toPaise(tx.amount);
     if (tx.smsHash != null) {
       final byHash = await db.query(
         AppDbConstants.tableTransactions,
@@ -230,7 +234,7 @@ class SmsTrackingLocalService {
         columns: [AppDbConstants.colId],
         where:
             '${AppDbConstants.colReferenceNumber} = ? AND ${AppDbConstants.colAmount} = ? AND ${AppDbConstants.colType} = ?',
-        whereArgs: [tx.referenceNumber, tx.amount, tx.type],
+        whereArgs: [tx.referenceNumber, amountPaise, tx.type],
         limit: 1,
       );
       if (byRef.isNotEmpty) return true;
@@ -248,7 +252,7 @@ class SmsTrackingLocalService {
         columns: [AppDbConstants.colId],
         where:
             '${AppDbConstants.colOriginalSms} = ? AND ${AppDbConstants.colAmount} = ? AND ${AppDbConstants.colTransactionDate} >= ? AND ${AppDbConstants.colTransactionDate} <= ?',
-        whereArgs: [tx.originalSms, tx.amount, windowStart, windowEnd],
+        whereArgs: [tx.originalSms, amountPaise, windowStart, windowEnd],
         limit: 1,
       );
       if (byWindow.isNotEmpty) return true;

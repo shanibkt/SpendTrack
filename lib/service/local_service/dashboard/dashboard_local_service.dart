@@ -45,7 +45,7 @@ class DashboardLocalService {
       int monthlyRefundPaise = 0;
       for (final r in monthRows) {
         final t = r['tx_type'] as String? ?? '';
-        final p = r['total_amount'] as int? ?? 0;
+        final p = MoneyMath.paiseFromDb(r['total_amount']);
         if (t == AppConstants.typeIncome) {
           monthlyIncomePaise += p;
         } else if (t == AppConstants.typeExpense) {
@@ -77,7 +77,7 @@ class DashboardLocalService {
       int prevRefPaise = 0;
       for (final r in prevRows) {
         final t = r['tx_type'] as String? ?? '';
-        final p = r['prev_val'] as int? ?? 0;
+        final p = MoneyMath.paiseFromDb(r['prev_val']);
         if (t == AppConstants.typeExpense) prevExpPaise += p;
         if (t == AppConstants.typeRefund) prevRefPaise += p;
       }
@@ -97,10 +97,10 @@ class DashboardLocalService {
             COALESCE(SUM(${AppDbConstants.colLatestBalance}), 0) AS total_bal
           FROM ${AppDbConstants.tableAccounts}
         ''');
-        final realAccCount = realAccRows.first['cnt'] as int? ?? 0;
+        final realAccCount = (realAccRows.first['cnt'] as num?)?.toInt() ?? 0;
         if (realAccCount > 0) {
-          availableBalance = MoneyMath.fromPaise(
-              realAccRows.first['total_bal'] as int? ?? 0);
+          availableBalance = MoneyMath.fromDbPaise(
+              realAccRows.first['total_bal']);
         } else {
           final acctCountRows = await db.rawQuery('''
             SELECT COUNT(*) AS cnt
@@ -108,7 +108,8 @@ class DashboardLocalService {
             WHERE ${AppDbConstants.colAccountMask} IS NOT NULL
               AND ${AppDbConstants.colAccountMask} != ''
           ''');
-          final hasBankAccount = (acctCountRows.first['cnt'] as int? ?? 0) > 0;
+          final hasBankAccount =
+              ((acctCountRows.first['cnt'] as num?)?.toInt() ?? 0) > 0;
           if (hasBankAccount) {
             final netRows = await db.rawQuery('''
               SELECT
@@ -121,7 +122,7 @@ class DashboardLocalService {
             int allOutPaise = 0;
             for (final r in netRows) {
               final t = r['tx_type'] as String? ?? '';
-              final v = r['sum_val'] as int? ?? 0;
+              final v = MoneyMath.paiseFromDb(r['sum_val']);
               if (t == AppConstants.typeIncome ||
                   t == AppConstants.typeRefund) {
                 allInPaise += v;
@@ -143,8 +144,8 @@ class DashboardLocalService {
       ''',
         [monthKey],
       );
-      final totalBudgetLimit = MoneyMath.fromPaise(
-          budgetSumRows.first['total_budget'] as int? ?? 0);
+      final totalBudgetLimit = MoneyMath.fromDbPaise(
+          budgetSumRows.first['total_budget']);
 
       // Weekly 7-day series ending today (or end of selected month)
       final now = DateTime.now();
@@ -177,7 +178,7 @@ class DashboardLocalService {
         int dayIncPaise = 0;
         for (final r in dayRows) {
           final t = r['tx_type'] as String? ?? '';
-          final p = r['val'] as int? ?? 0;
+          final p = MoneyMath.paiseFromDb(r['val']);
           if (t == AppConstants.typeExpense) dayExpPaise += p;
           if (t == AppConstants.typeRefund) dayRefPaise += p;
           if (t == AppConstants.typeIncome) dayIncPaise += p;
@@ -232,14 +233,14 @@ class DashboardLocalService {
       final breakdown = <CategorySpendSummary>[];
       int totalNetCatPaise = 0;
       for (final row in catAggRows) {
-        totalNetCatPaise += row['net_spent'] as int? ?? 0;
+        totalNetCatPaise += MoneyMath.paiseFromDb(row['net_spent']);
       }
       final totalNetCat = MoneyMath.fromPaise(totalNetCatPaise);
       for (final row in catAggRows) {
         final name = row['cat_name'] as String? ?? 'Other';
-        final spentPaise = math.max(0, row['net_spent'] as int? ?? 0);
+        final spentPaise = math.max(0, MoneyMath.paiseFromDb(row['net_spent']));
         final spent = MoneyMath.fromPaise(spentPaise);
-        final cnt = row['tx_count'] as int? ?? 0;
+        final cnt = (row['tx_count'] as num?)?.toInt() ?? 0;
         final cat =
             catByName[name] ??
             CategoryModel(
@@ -278,7 +279,8 @@ class DashboardLocalService {
       ''',
         [AppConstants.sourceSms],
       );
-      final detectedCount = smsCountRows.first['cnt'] as int? ?? 0;
+      final detectedCount =
+          (smsCountRows.first['cnt'] as num?)?.toInt() ?? 0;
 
       return DashboardSummaryModel(
         monthKey: monthKey,

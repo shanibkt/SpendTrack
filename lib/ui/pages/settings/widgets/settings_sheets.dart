@@ -166,7 +166,7 @@ class _BackupManagerSheetState extends State<BackupManagerSheet> {
             ),
             SizedBox(height: 4.h),
             appTextView(
-              'All backups and CSV exports stay stored inside private app storage. Use the Share button on any backup to save it to your Downloads folder, Google Drive, or external app.',
+              'Restore from a SpendTrack JSON snapshot or Budgetify/SpendTrack CSV file (Month, Date, Time, Type, Amount, Category, Merchant, Account, Bank, Notes).',
               fontSize: 12.sp,
               color: AppColor.secondaryText(context),
             ),
@@ -206,7 +206,7 @@ class _BackupManagerSheetState extends State<BackupManagerSheet> {
                       Navigator.of(context).pop();
                       widget.onPickAndRestore();
                     },
-                    label: 'Browse & Restore',
+                    label: 'Import JSON/CSV',
                     icon: Icons.folder_open_rounded,
                     variant: AppButtonVariant.outlined,
                   ),
@@ -216,7 +216,7 @@ class _BackupManagerSheetState extends State<BackupManagerSheet> {
                   child: appButton(
                     onPressed: () =>
                         setState(() => _showJsonImport = !_showJsonImport),
-                    label: _showJsonImport ? 'Hide JSON' : 'Paste JSON',
+                    label: _showJsonImport ? 'Hide Paste' : 'Paste JSON/CSV',
                     icon: Icons.code_rounded,
                     variant: AppButtonVariant.outlined,
                   ),
@@ -233,7 +233,7 @@ class _BackupManagerSheetState extends State<BackupManagerSheet> {
                   color: AppColor.primaryText(context),
                 ),
                 decoration: InputDecoration(
-                  hintText: 'Paste SpendTrack backup JSON payload...',
+                  hintText: 'Paste SpendTrack JSON or CSV data...',
                   filled: true,
                   fillColor: AppColor.background(context),
                   border: OutlineInputBorder(
@@ -247,7 +247,7 @@ class _BackupManagerSheetState extends State<BackupManagerSheet> {
                   Navigator.of(context).pop();
                   widget.onImportJson(_jsonCtrl.text);
                 },
-                label: 'Restore From JSON',
+                label: 'Restore Pasted Data',
                 width: double.infinity,
               ),
             ],
@@ -305,16 +305,19 @@ class _BackupManagerSheetState extends State<BackupManagerSheet> {
                             ],
                           ),
                         ),
-                        IconButton(
+                        appButton(
                           onPressed: () => widget.onShareFile(b.filePath),
-                          icon: Icon(
+                          variant: AppButtonVariant.ghost,
+                          width: 32.w,
+                          height: 32.w,
+                          padding: EdgeInsets.zero,
+                          borderRadius: 10.r,
+                          tooltip: 'Share Backup',
+                          child: Icon(
                             Icons.share_outlined,
                             size: 18.sp,
                             color: AppColor.secondaryText(context),
                           ),
-                          tooltip: 'Share Backup',
-                          constraints: const BoxConstraints(),
-                          padding: EdgeInsets.all(4.w),
                         ),
                         SizedBox(width: 6.w),
                         appButton(

@@ -254,6 +254,12 @@ class _TransactionDetailPageState extends State<TransactionDetailPage> {
                   foregroundColor: AppColor.premiumBlue,
                 ),
               ),
+              if (tx.merchant.isNotEmpty &&
+                  tx.merchant != tx.categoryName &&
+                  tx.merchant != tx.notes) ...[
+                Divider(height: 22.h),
+                _DetailRow(label: 'Merchant', value: tx.merchant),
+              ],
               Divider(height: 22.h),
               _DetailRow(
                 label: 'Date & Time',

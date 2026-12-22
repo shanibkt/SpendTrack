@@ -64,14 +64,12 @@ class CategoryLocalService {
 
       for (final row in rows) {
         final name = (row['cat_name'] as String?) ?? 'Other';
-        final spent = math.max(
-          0.0,
-          (row['total_spent'] as num?)?.toDouble() ?? 0,
-        );
-        final cnt = (row['tx_count'] as int?) ?? 0;
+        final spentPaise = math.max(0, MoneyMath.paiseFromDb(row['total_spent']));
+        final spent = MoneyMath.fromPaise(spentPaise);
+        final cnt = (row['tx_count'] as num?)?.toInt() ?? 0;
         spentByName[name] = spent;
         countByName[name] = cnt;
-        totalExpensePaise += MoneyMath.toPaise(spent);
+        totalExpensePaise += spentPaise;
       }
       final totalExpense = MoneyMath.fromPaise(totalExpensePaise);
 

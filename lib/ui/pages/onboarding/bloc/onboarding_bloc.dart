@@ -81,6 +81,12 @@ class OnboardingBloc extends Bloc<OnboardingEvent, OnboardingState> {
     });
 
     on<RecheckOnboardingSmsPermission>((event, emit) async {
+      if (state is OnboardingScanning ||
+          state is OnboardingScanCompleted ||
+          state is OnboardingPermissionChecking ||
+          state is OnboardingCompleted) {
+        return;
+      }
       final overview = await _smsService.fetchOverview();
       if (overview.hasSmsPermission) {
         await AppSp.setAutoTrackingEnabled(true);

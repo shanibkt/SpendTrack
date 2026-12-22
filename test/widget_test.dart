@@ -1,4 +1,4 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:spend_track/main.dart';
 import 'package:spend_track/service/local_service/app_database.dart';
@@ -77,5 +77,35 @@ void main() {
 
     expect(find.text('Your money. Your control.'), findsOneWidget);
     expect(find.text('Get Started'), findsOneWidget);
+  });
+
+  testWidgets('Home FAB fits full Add Expense label without truncation on narrow screens and loads seeded dashboard', (
+    WidgetTester tester,
+  ) async {
+    await tester.runAsync(() async {
+      await AppDatabase().resetAllUserData(reseedSampleData: true);
+    });
+
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.15;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+    });
+
+    await tester.pumpWidget(const SpendTrackApp(showOnboarding: false));
+    await _pumpUntilFound(tester, find.text('Monthly Income'));
+
+    expect(find.text('Something needs attention'), findsNothing);
+    expect(find.text('Unable to load dashboard summary'), findsNothing);
+    expect(find.text('Monthly Income'), findsOneWidget);
+    expect(find.text('Add Expense'), findsOneWidget);
+
+    final fabParagraph = tester.renderObject<RenderParagraph>(
+      find.text('Add Expense'),
+    );
+    expect(fabParagraph.didExceedMaxLines, isFalse);
   });
 }

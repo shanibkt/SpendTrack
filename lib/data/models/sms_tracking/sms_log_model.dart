@@ -30,17 +30,21 @@ class SmsLogModel extends Equatable {
   });
 
   factory SmsLogModel.fromMap(Map<String, Object?> map) => SmsLogModel(
-    id: map[AppDbConstants.colId] as String?,
-    senderId: map[AppDbConstants.colSenderId] as String,
-    body: map[AppDbConstants.colBody] as String,
-    receivedAt: DateTime.parse(map[AppDbConstants.colReceivedAt] as String),
-    status: map[AppDbConstants.colStatus] as String,
-    parsedAmount: map[AppDbConstants.colParsedAmount] != null 
-        ? MoneyMath.fromPaise(map[AppDbConstants.colParsedAmount] as int) 
+    id: map[AppDbConstants.colId]?.toString(),
+    senderId: (map[AppDbConstants.colSenderId] as String?) ?? '',
+    body: (map[AppDbConstants.colBody] as String?) ?? '',
+    receivedAt:
+        DateTime.tryParse(map[AppDbConstants.colReceivedAt]?.toString() ?? '') ??
+        DateTime.now(),
+    status: (map[AppDbConstants.colStatus] as String?) ?? '',
+    parsedAmount: map[AppDbConstants.colParsedAmount] != null
+        ? MoneyMath.fromDbPaise(map[AppDbConstants.colParsedAmount])
         : null,
     parsedMerchant: map[AppDbConstants.colParsedMerchant] as String?,
     failureReason: map[AppDbConstants.colFailureReason] as String?,
-    createdAt: DateTime.parse(map[AppDbConstants.colCreatedAt] as String),
+    createdAt:
+        DateTime.tryParse(map[AppDbConstants.colCreatedAt]?.toString() ?? '') ??
+        DateTime.now(),
   );
 
   Map<String, Object?> toMap() => {

@@ -64,11 +64,10 @@ class BudgetLocalService {
       final countMap = <String, int>{};
       for (final row in spentRows) {
         final catName = row['cat_name'] as String? ?? 'Other';
-        spentMap[catName] = math.max(
-          0.0,
-          (row['total_spent'] as num?)?.toDouble() ?? 0,
+        spentMap[catName] = MoneyMath.fromPaise(
+          math.max(0, MoneyMath.paiseFromDb(row['total_spent'])),
         );
-        countMap[catName] = (row['tx_count'] as int?) ?? 0;
+        countMap[catName] = (row['tx_count'] as num?)?.toInt() ?? 0;
       }
 
       int totalBudgetPaise = 0;

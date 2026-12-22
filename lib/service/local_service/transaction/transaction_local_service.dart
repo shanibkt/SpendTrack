@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:sqflite/sqflite.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../../data/models/transaction/transaction_model.dart';
 import '../../../util/app_constants.dart';
@@ -106,9 +107,7 @@ class TransactionLocalService {
       int totalRefundPaise = 0;
       for (final row in totalsRows) {
         final t = row['tx_type'] as String? ?? '';
-        final p = MoneyMath.toPaise(
-          (row['sum_amount'] as num?)?.toDouble() ?? 0,
-        );
+        final p = MoneyMath.paiseFromDb(row['sum_amount']);
         if (t == AppConstants.typeIncome) {
           totalIncomePaise += p;
         } else if (t == AppConstants.typeExpense) {
@@ -190,6 +189,7 @@ class TransactionLocalService {
         final pattern = tx.merchant.trim().toLowerCase();
         if (pattern.isNotEmpty) {
           await txn.insert(AppDbConstants.tableMerchantRules, {
+            AppDbConstants.colId: const Uuid().v4(),
             AppDbConstants.colMerchantPattern: pattern,
             AppDbConstants.colCategoryName: tx.categoryName,
             AppDbConstants.colUpdatedAt: DateTime.now().toIso8601String(),

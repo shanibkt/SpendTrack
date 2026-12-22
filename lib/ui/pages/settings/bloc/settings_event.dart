@@ -91,6 +91,15 @@ class RestoreBackupFromJson extends SettingsEvent {
   List<Object?> get props => [jsonContent];
 }
 
+class RestoreBackupFromCsv extends SettingsEvent {
+  final String csvContent;
+
+  const RestoreBackupFromCsv(this.csvContent);
+
+  @override
+  List<Object?> get props => [csvContent];
+}
+
 class ShareBackupFile extends SettingsEvent {
   final String filePath;
 
