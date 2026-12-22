@@ -1,9 +1,10 @@
 import 'package:equatable/equatable.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../../util/app_db_constants.dart';
 
 class BankSenderModel extends Equatable {
-  final int? id;
+  final String? id;
   final String senderCode;
   final String bankName;
   final bool isEnabled;
@@ -18,7 +19,7 @@ class BankSenderModel extends Equatable {
   });
 
   factory BankSenderModel.fromMap(Map<String, Object?> map) => BankSenderModel(
-    id: map[AppDbConstants.colId] as int?,
+    id: map[AppDbConstants.colId] as String?,
     senderCode: map[AppDbConstants.colSenderCode] as String,
     bankName: map[AppDbConstants.colBankName] as String,
     isEnabled: (map[AppDbConstants.colIsEnabled] as int? ?? 1) == 1,
@@ -26,7 +27,7 @@ class BankSenderModel extends Equatable {
   );
 
   Map<String, Object?> toMap() => {
-    if (id != null) AppDbConstants.colId: id,
+    AppDbConstants.colId: id ?? const Uuid().v4(),
     AppDbConstants.colSenderCode: senderCode,
     AppDbConstants.colBankName: bankName,
     AppDbConstants.colIsEnabled: isEnabled ? 1 : 0,
@@ -34,7 +35,7 @@ class BankSenderModel extends Equatable {
   };
 
   BankSenderModel copyWith({
-    int? id,
+    String? id,
     String? senderCode,
     String? bankName,
     bool? isEnabled,

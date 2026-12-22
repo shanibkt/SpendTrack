@@ -20,6 +20,12 @@ class DashboardLocalService {
     try {
       final db = await AppDatabase().database;
       final prevMonthKey = CommonMethods.previousMonthKey(monthKey);
+      
+      final currentMonthStart = '$monthKey-01';
+      final currentMonthEnd = _getNextMonthFirstDay(monthKey);
+      
+      final prevMonthStart = '$prevMonthKey-01';
+      final prevMonthEnd = _getNextMonthFirstDay(prevMonthKey);
 
       // Monthly totals for selected month
       final monthRows = await db.rawQuery(
@@ -28,10 +34,10 @@ class DashboardLocalService {
           ${AppDbConstants.colType} AS tx_type,
           COALESCE(SUM(${AppDbConstants.colAmount}), 0) AS total_amount
         FROM ${AppDbConstants.tableTransactions}
-        WHERE substr(${AppDbConstants.colTransactionDate}, 1, 7) = ?
+        WHERE ${AppDbConstants.colTransactionDate} >= ? AND ${AppDbConstants.colTransactionDate} < ?
         GROUP BY ${AppDbConstants.colType}
       ''',
-        [monthKey],
+        [currentMonthStart, currentMonthEnd],
       );
 
       int monthlyIncomePaise = 0;
@@ -39,9 +45,7 @@ class DashboardLocalService {
       int monthlyRefundPaise = 0;
       for (final r in monthRows) {
         final t = r['tx_type'] as String? ?? '';
-        final p = MoneyMath.toPaise(
-          (r['total_amount'] as num?)?.toDouble() ?? 0,
-        );
+        final p = r['total_amount'] as int? ?? 0;
         if (t == AppConstants.typeIncome) {
           monthlyIncomePaise += p;
         } else if (t == AppConstants.typeExpense) {
@@ -63,17 +67,17 @@ class DashboardLocalService {
           COALESCE(SUM(${AppDbConstants.colAmount}), 0) AS prev_val
         FROM ${AppDbConstants.tableTransactions}
         WHERE (${AppDbConstants.colType} = ? OR ${AppDbConstants.colType} = ?)
-          AND substr(${AppDbConstants.colTransactionDate}, 1, 7) = ?
+          AND ${AppDbConstants.colTransactionDate} >= ? AND ${AppDbConstants.colTransactionDate} < ?
         GROUP BY ${AppDbConstants.colType}
       ''',
-        [AppConstants.typeExpense, AppConstants.typeRefund, prevMonthKey],
+        [AppConstants.typeExpense, AppConstants.typeRefund, prevMonthStart, prevMonthEnd],
       );
 
       int prevExpPaise = 0;
       int prevRefPaise = 0;
       for (final r in prevRows) {
         final t = r['tx_type'] as String? ?? '';
-        final p = MoneyMath.toPaise((r['prev_val'] as num?)?.toDouble() ?? 0);
+        final p = r['prev_val'] as int? ?? 0;
         if (t == AppConstants.typeExpense) prevExpPaise += p;
         if (t == AppConstants.typeRefund) prevRefPaise += p;
       }
@@ -95,8 +99,8 @@ class DashboardLocalService {
         ''');
         final realAccCount = realAccRows.first['cnt'] as int? ?? 0;
         if (realAccCount > 0) {
-          availableBalance =
-              (realAccRows.first['total_bal'] as num?)?.toDouble() ?? 0;
+          availableBalance = MoneyMath.fromPaise(
+              realAccRows.first['total_bal'] as int? ?? 0);
         } else {
           final acctCountRows = await db.rawQuery('''
             SELECT COUNT(*) AS cnt
@@ -113,19 +117,19 @@ class DashboardLocalService {
               FROM ${AppDbConstants.tableTransactions}
               GROUP BY ${AppDbConstants.colType}
             ''');
-            double allIn = 0;
-            double allOut = 0;
+            int allInPaise = 0;
+            int allOutPaise = 0;
             for (final r in netRows) {
               final t = r['tx_type'] as String? ?? '';
-              final v = (r['sum_val'] as num?)?.toDouble() ?? 0;
+              final v = r['sum_val'] as int? ?? 0;
               if (t == AppConstants.typeIncome ||
                   t == AppConstants.typeRefund) {
-                allIn += v;
+                allInPaise += v;
               } else if (t == AppConstants.typeExpense) {
-                allOut += v;
+                allOutPaise += v;
               }
             }
-            availableBalance = (allIn - allOut).clamp(0.0, double.infinity);
+            availableBalance = MoneyMath.fromPaise(math.max(0, allInPaise - allOutPaise));
           }
         }
       }
@@ -139,8 +143,8 @@ class DashboardLocalService {
       ''',
         [monthKey],
       );
-      final totalBudgetLimit =
-          (budgetSumRows.first['total_budget'] as num?)?.toDouble() ?? 0;
+      final totalBudgetLimit = MoneyMath.fromPaise(
+          budgetSumRows.first['total_budget'] as int? ?? 0);
 
       // Weekly 7-day series ending today (or end of selected month)
       final now = DateTime.now();
@@ -151,18 +155,21 @@ class DashboardLocalService {
 
       final weeklySeries = <DailySpendPoint>[];
       for (int offset = 6; offset >= 0; offset--) {
-        final day = anchorDate.subtract(Duration(days: offset));
+        final day = DateTime(anchorDate.year, anchorDate.month, anchorDate.day - offset);
+        final nextDay = DateTime(day.year, day.month, day.day + 1);
         final dayPrefix = DateFormat('yyyy-MM-dd').format(day);
+        final nextDayPrefix = DateFormat('yyyy-MM-dd').format(nextDay);
+        
         final dayRows = await db.rawQuery(
           '''
           SELECT
             ${AppDbConstants.colType} AS tx_type,
             COALESCE(SUM(${AppDbConstants.colAmount}), 0) AS val
           FROM ${AppDbConstants.tableTransactions}
-          WHERE substr(${AppDbConstants.colTransactionDate}, 1, 10) = ?
+          WHERE ${AppDbConstants.colTransactionDate} >= ? AND ${AppDbConstants.colTransactionDate} < ?
           GROUP BY ${AppDbConstants.colType}
         ''',
-          [dayPrefix],
+          [dayPrefix, nextDayPrefix],
         );
 
         int dayExpPaise = 0;
@@ -170,7 +177,7 @@ class DashboardLocalService {
         int dayIncPaise = 0;
         for (final r in dayRows) {
           final t = r['tx_type'] as String? ?? '';
-          final p = MoneyMath.toPaise((r['val'] as num?)?.toDouble() ?? 0);
+          final p = r['val'] as int? ?? 0;
           if (t == AppConstants.typeExpense) dayExpPaise += p;
           if (t == AppConstants.typeRefund) dayRefPaise += p;
           if (t == AppConstants.typeIncome) dayIncPaise += p;
@@ -206,7 +213,7 @@ class DashboardLocalService {
           SUM(CASE WHEN ${AppDbConstants.colType} = ? THEN 1 ELSE 0 END) AS tx_count
         FROM ${AppDbConstants.tableTransactions}
         WHERE (${AppDbConstants.colType} = ? OR ${AppDbConstants.colType} = ?)
-          AND substr(${AppDbConstants.colTransactionDate}, 1, 7) = ?
+          AND ${AppDbConstants.colTransactionDate} >= ? AND ${AppDbConstants.colTransactionDate} < ?
         GROUP BY ${AppDbConstants.colCategoryName}
         HAVING net_spent > 0
         ORDER BY net_spent DESC
@@ -217,24 +224,21 @@ class DashboardLocalService {
           AppConstants.typeExpense,
           AppConstants.typeExpense,
           AppConstants.typeRefund,
-          monthKey,
+          currentMonthStart,
+          currentMonthEnd,
         ],
       );
 
       final breakdown = <CategorySpendSummary>[];
       int totalNetCatPaise = 0;
       for (final row in catAggRows) {
-        totalNetCatPaise += MoneyMath.toPaise(
-          (row['net_spent'] as num?)?.toDouble() ?? 0,
-        );
+        totalNetCatPaise += row['net_spent'] as int? ?? 0;
       }
       final totalNetCat = MoneyMath.fromPaise(totalNetCatPaise);
       for (final row in catAggRows) {
         final name = row['cat_name'] as String? ?? 'Other';
-        final spent = math.max(
-          0.0,
-          (row['net_spent'] as num?)?.toDouble() ?? 0,
-        );
+        final spentPaise = math.max(0, row['net_spent'] as int? ?? 0);
+        final spent = MoneyMath.fromPaise(spentPaise);
         final cnt = row['tx_count'] as int? ?? 0;
         final cat =
             catByName[name] ??
@@ -303,5 +307,18 @@ class DashboardLocalService {
     final year = int.tryParse(parts[0]) ?? DateTime.now().year;
     final month = int.tryParse(parts[1]) ?? DateTime.now().month;
     return DateTime(year, month + 1, 0);
+  }
+
+  String _getNextMonthFirstDay(String monthKey) {
+    final parts = monthKey.split('-');
+    final year = int.tryParse(parts[0]) ?? DateTime.now().year;
+    final month = int.tryParse(parts[1]) ?? DateTime.now().month;
+    
+    if (month == 12) {
+      return '${year + 1}-01-01';
+    } else {
+      final nextMonthStr = (month + 1).toString().padLeft(2, '0');
+      return '$year-$nextMonthStr-01';
+    }
   }
 }

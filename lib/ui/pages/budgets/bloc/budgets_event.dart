@@ -26,7 +26,7 @@ class SaveBudgetItem extends BudgetsEvent {
 }
 
 class DeleteBudgetItem extends BudgetsEvent {
-  final int id;
+  final String id;
 
   const DeleteBudgetItem(this.id);
 

@@ -11,7 +11,7 @@ import '../../../widgets/empty_state_widget.dart';
 
 class SupportedSendersSheet extends StatefulWidget {
   final List<BankSenderModel> senders;
-  final void Function(int id, bool enabled) onToggle;
+  final void Function(String id, bool enabled) onToggle;
   final void Function(String code, String bankName) onAddSender;
 
   const SupportedSendersSheet({

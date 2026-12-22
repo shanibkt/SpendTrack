@@ -246,7 +246,7 @@ class _BudgetEditorSheetState extends State<BudgetEditorSheet> {
 
 class BudgetEditorResult {
   final BudgetModel? savedBudget;
-  final int? deleteId;
+  final String? deleteId;
 
   const BudgetEditorResult({this.savedBudget, this.deleteId});
 }

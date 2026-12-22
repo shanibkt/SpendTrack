@@ -102,14 +102,16 @@ class CategoryLocalService {
     }
   }
 
-  Future<int> createCategory(CategoryModel category) async {
+  Future<String> createCategory(CategoryModel category) async {
     try {
       final db = await AppDatabase().database;
-      return await db.insert(
+      final map = category.toMap();
+      await db.insert(
         AppDbConstants.tableCategories,
-        category.toMap(),
+        map,
         conflictAlgorithm: ConflictAlgorithm.abort,
       );
+      return map[AppDbConstants.colId] as String;
     } catch (e) {
       throw LocalException(
         'Category already exists or could not be saved',

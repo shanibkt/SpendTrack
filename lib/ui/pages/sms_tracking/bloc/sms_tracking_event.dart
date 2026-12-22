@@ -31,7 +31,7 @@ class ToggleDetectionPreferences extends SmsTrackingEvent {
 }
 
 class ToggleBankSender extends SmsTrackingEvent {
-  final int id;
+  final String id;
   final bool enabled;
 
   const ToggleBankSender({required this.id, required this.enabled});

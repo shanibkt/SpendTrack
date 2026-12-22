@@ -121,7 +121,7 @@ class BudgetLocalService {
     }
   }
 
-  Future<void> deleteBudget(int id) async {
+  Future<void> deleteBudget(String id) async {
     try {
       final db = await AppDatabase().database;
       await db.delete(

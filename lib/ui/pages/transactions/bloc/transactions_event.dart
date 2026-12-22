@@ -21,7 +21,7 @@ class FetchTransactions extends TransactionsEvent {
 }
 
 class DeleteTransactionItem extends TransactionsEvent {
-  final int id;
+  final String id;
 
   const DeleteTransactionItem(this.id);
 

@@ -8,7 +8,7 @@ abstract class TransactionDetailEvent extends Equatable {
 }
 
 class FetchTransactionDetail extends TransactionDetailEvent {
-  final int transactionId;
+  final String transactionId;
 
   const FetchTransactionDetail(this.transactionId);
 
@@ -26,7 +26,7 @@ class UpdateTransactionDetail extends TransactionDetailEvent {
 }
 
 class DeleteTransactionDetail extends TransactionDetailEvent {
-  final int transactionId;
+  final String transactionId;
 
   const DeleteTransactionDetail(this.transactionId);
 

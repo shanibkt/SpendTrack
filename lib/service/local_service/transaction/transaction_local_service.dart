@@ -149,7 +149,7 @@ class TransactionLocalService {
     }
   }
 
-  Future<TransactionModel?> fetchTransactionById(int id) async {
+  Future<TransactionModel?> fetchTransactionById(String id) async {
     try {
       final db = await AppDatabase().database;
       final rows = await db.query(
@@ -165,10 +165,12 @@ class TransactionLocalService {
     }
   }
 
-  Future<int> insertTransaction(TransactionModel tx) async {
+  Future<String> insertTransaction(TransactionModel tx) async {
     try {
       final db = await AppDatabase().database;
-      return await db.insert(AppDbConstants.tableTransactions, tx.toMap());
+      final map = tx.toMap();
+      await db.insert(AppDbConstants.tableTransactions, map);
+      return map[AppDbConstants.colId] as String;
     } catch (e) {
       throw LocalException('Unable to save transaction', cause: e);
     }
@@ -199,7 +201,7 @@ class TransactionLocalService {
     }
   }
 
-  Future<void> deleteTransaction(int id) async {
+  Future<void> deleteTransaction(String id) async {
     try {
       final db = await AppDatabase().database;
       await db.delete(

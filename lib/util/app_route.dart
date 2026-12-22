@@ -68,7 +68,7 @@ class AppRoute {
       case categories:
         return _smoothRoute(const CategoriesPage());
       case transactionDetail:
-        final txId = settings.arguments is int ? settings.arguments as int : 0;
+        final txId = settings.arguments is String ? settings.arguments as String : "";
         return _smoothRoute(TransactionDetailPage(transactionId: txId));
       default:
         return _smoothRoute(const MainShellPage());

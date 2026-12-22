@@ -17,7 +17,7 @@ import 'bloc/transaction_detail_bloc.dart';
 import 'widgets/transaction_detail_sheets.dart';
 
 class TransactionDetailPage extends StatefulWidget {
-  final int transactionId;
+  final String transactionId;
 
   const TransactionDetailPage({super.key, required this.transactionId});
 

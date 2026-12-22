@@ -70,6 +70,7 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
     on<CreateLocalBackup>((event, emit) async {
       try {
         final item = await _backupService.createBackup();
+        await _backupService.shareBackupFile(item.filePath);
         emit(
           SettingsActionSuccess('Database backup completed: ${item.fileName}'),
         );
@@ -83,7 +84,8 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
     on<ExportTransactionsCsv>((event, emit) async {
       try {
         final filePath = await _backupService.exportTransactionsCsv();
-        emit(SettingsActionSuccess('CSV exported to $filePath'));
+        await _backupService.shareBackupFile(filePath);
+        emit(SettingsActionSuccess('CSV exported successfully'));
       } on LocalException catch (e) {
         emit(SettingsError(e.message));
       } catch (_) {

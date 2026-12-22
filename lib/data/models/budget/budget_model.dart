@@ -1,10 +1,12 @@
 import 'package:equatable/equatable.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../../util/app_db_constants.dart';
+import '../../../util/money_math.dart';
 
 class BudgetModel extends Equatable {
-  final int? id;
-  final int? categoryId;
+  final String? id;
+  final String? categoryId;
   final String categoryName;
   final double limitAmount;
   final String monthKey;
@@ -22,10 +24,10 @@ class BudgetModel extends Equatable {
   });
 
   factory BudgetModel.fromMap(Map<String, Object?> map) => BudgetModel(
-    id: map[AppDbConstants.colId] as int?,
-    categoryId: map[AppDbConstants.colCategoryId] as int?,
+    id: map[AppDbConstants.colId] as String?,
+    categoryId: map[AppDbConstants.colCategoryId] as String?,
     categoryName: map[AppDbConstants.colCategoryName] as String,
-    limitAmount: (map[AppDbConstants.colLimitAmount] as num).toDouble(),
+    limitAmount: MoneyMath.fromPaise(map[AppDbConstants.colLimitAmount] as int),
     monthKey: map[AppDbConstants.colMonthKey] as String,
     alertThreshold:
         (map[AppDbConstants.colAlertThreshold] as num?)?.toDouble() ?? 0.8,
@@ -33,18 +35,18 @@ class BudgetModel extends Equatable {
   );
 
   Map<String, Object?> toMap() => {
-    if (id != null) AppDbConstants.colId: id,
+    AppDbConstants.colId: id ?? const Uuid().v4(),
     AppDbConstants.colCategoryId: categoryId,
     AppDbConstants.colCategoryName: categoryName,
-    AppDbConstants.colLimitAmount: limitAmount,
+    AppDbConstants.colLimitAmount: MoneyMath.toPaise(limitAmount),
     AppDbConstants.colMonthKey: monthKey,
     AppDbConstants.colAlertThreshold: alertThreshold,
     AppDbConstants.colCreatedAt: createdAt.toIso8601String(),
   };
 
   BudgetModel copyWith({
-    int? id,
-    int? categoryId,
+    String? id,
+    String? categoryId,
     String? categoryName,
     double? limitAmount,
     String? monthKey,

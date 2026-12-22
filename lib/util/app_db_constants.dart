@@ -3,7 +3,7 @@ class AppDbConstants {
   AppDbConstants._();
 
   static const String dbName = 'paisa_flow_offline.db';
-  static const int dbVersion = 2;
+  static const int dbVersion = 3;
 
   // Tables
   static const String tableTransactions = 'transactions';

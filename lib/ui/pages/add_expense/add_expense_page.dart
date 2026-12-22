@@ -27,7 +27,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
 
   String _type = AppConstants.typeExpense;
   String _selectedCategoryName = 'Food & Dining';
-  int? _selectedCategoryId;
+  String? _selectedCategoryId;
   String _paymentMethod = 'UPI';
   DateTime _selectedDate = DateTime.now();
 

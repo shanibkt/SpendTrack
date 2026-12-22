@@ -186,21 +186,20 @@ class SeedData {
     ),
   ];
 
-  static Future<Map<String, int>> seedDefaultCategoriesAndSenders(
+  static Future<Map<String, String>> seedDefaultCategoriesAndSenders(
     DatabaseExecutor db,
   ) async {
     final now = DateTime.now();
-    final catMap = <String, int>{};
+    final catMap = <String, String>{};
 
     for (final cat in defaultCategories(now)) {
-      final id = await db.insert(
+      final map = cat.toMap();
+      await db.insert(
         AppDbConstants.tableCategories,
-        cat.toMap(),
+        map,
         conflictAlgorithm: ConflictAlgorithm.ignore,
       );
-      if (id > 0) {
-        catMap[cat.name] = id;
-      }
+      catMap[cat.name] = map[AppDbConstants.colId] as String;
     }
 
     for (final sender in defaultBankSenders(now)) {

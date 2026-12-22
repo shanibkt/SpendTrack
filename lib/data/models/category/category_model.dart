@@ -1,9 +1,10 @@
 import 'package:equatable/equatable.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../../util/app_db_constants.dart';
 
 class CategoryModel extends Equatable {
-  final int? id;
+  final String? id;
   final String name;
   final String iconKey;
   final String colorHex;
@@ -22,7 +23,7 @@ class CategoryModel extends Equatable {
   });
 
   factory CategoryModel.fromMap(Map<String, Object?> map) => CategoryModel(
-    id: map[AppDbConstants.colId] as int?,
+    id: map[AppDbConstants.colId] as String?,
     name: map[AppDbConstants.colName] as String,
     iconKey: map[AppDbConstants.colIconCode] as String,
     colorHex: map[AppDbConstants.colColorHex] as String,
@@ -32,7 +33,7 @@ class CategoryModel extends Equatable {
   );
 
   Map<String, Object?> toMap() => {
-    if (id != null) AppDbConstants.colId: id,
+    AppDbConstants.colId: id ?? const Uuid().v4(),
     AppDbConstants.colName: name,
     AppDbConstants.colIconCode: iconKey,
     AppDbConstants.colColorHex: colorHex,
@@ -42,7 +43,7 @@ class CategoryModel extends Equatable {
   };
 
   CategoryModel copyWith({
-    int? id,
+    String? id,
     String? name,
     String? iconKey,
     String? colorHex,

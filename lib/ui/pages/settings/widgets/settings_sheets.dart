@@ -166,7 +166,7 @@ class _BackupManagerSheetState extends State<BackupManagerSheet> {
             ),
             SizedBox(height: 4.h),
             appTextView(
-              'All backups and CSV exports stay stored inside your device documents folder.',
+              'All backups and CSV exports stay stored inside private app storage. Use the Share button on any backup to save it to your Downloads folder, Google Drive, or external app.',
               fontSize: 12.sp,
               color: AppColor.secondaryText(context),
             ),

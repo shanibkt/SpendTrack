@@ -133,7 +133,7 @@ class SmsTrackingLocalService {
 
   Future<bool> openSystemSettings() => _smsChannel.openAppSettings();
 
-  Future<void> toggleBankSender(int id, bool enabled) async {
+  Future<void> toggleBankSender(String id, bool enabled) async {
     try {
       final db = await AppDatabase().database;
       await db.update(
@@ -295,7 +295,7 @@ class SmsTrackingLocalService {
         return (savedTx: null, isDuplicate: true);
       }
 
-      final savedTx = tx.copyWith(id: insertedId);
+      final savedTx = tx;
       await _upsertAccountBalance(
         db: txn,
         tx: savedTx,

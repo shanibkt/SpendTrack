@@ -47,7 +47,7 @@ class AppDatabase {
   Future<void> _onCreate(Database db, int version) async {
     await db.execute('''
       CREATE TABLE ${AppDbConstants.tableCategories} (
-        ${AppDbConstants.colId} INTEGER PRIMARY KEY AUTOINCREMENT,
+        ${AppDbConstants.colId} TEXT PRIMARY KEY,
         ${AppDbConstants.colName} TEXT NOT NULL UNIQUE,
         ${AppDbConstants.colIconCode} TEXT NOT NULL,
         ${AppDbConstants.colColorHex} TEXT NOT NULL,
@@ -59,10 +59,10 @@ class AppDatabase {
 
     await db.execute('''
       CREATE TABLE ${AppDbConstants.tableTransactions} (
-        ${AppDbConstants.colId} INTEGER PRIMARY KEY AUTOINCREMENT,
-        ${AppDbConstants.colAmount} REAL NOT NULL,
+        ${AppDbConstants.colId} TEXT PRIMARY KEY,
+        ${AppDbConstants.colAmount} INTEGER NOT NULL,
         ${AppDbConstants.colType} TEXT NOT NULL,
-        ${AppDbConstants.colCategoryId} INTEGER,
+        ${AppDbConstants.colCategoryId} TEXT,
         ${AppDbConstants.colCategoryName} TEXT NOT NULL,
         ${AppDbConstants.colMerchant} TEXT NOT NULL,
         ${AppDbConstants.colDescription} TEXT,
@@ -93,10 +93,10 @@ class AppDatabase {
 
     await db.execute('''
       CREATE TABLE ${AppDbConstants.tableBudgets} (
-        ${AppDbConstants.colId} INTEGER PRIMARY KEY AUTOINCREMENT,
-        ${AppDbConstants.colCategoryId} INTEGER,
+        ${AppDbConstants.colId} TEXT PRIMARY KEY,
+        ${AppDbConstants.colCategoryId} TEXT,
         ${AppDbConstants.colCategoryName} TEXT NOT NULL,
-        ${AppDbConstants.colLimitAmount} REAL NOT NULL,
+        ${AppDbConstants.colLimitAmount} INTEGER NOT NULL,
         ${AppDbConstants.colMonthKey} TEXT NOT NULL,
         ${AppDbConstants.colAlertThreshold} REAL NOT NULL DEFAULT 0.8,
         ${AppDbConstants.colCreatedAt} TEXT NOT NULL,
@@ -106,12 +106,12 @@ class AppDatabase {
 
     await db.execute('''
       CREATE TABLE ${AppDbConstants.tableSmsLogs} (
-        ${AppDbConstants.colId} INTEGER PRIMARY KEY AUTOINCREMENT,
+        ${AppDbConstants.colId} TEXT PRIMARY KEY,
         ${AppDbConstants.colSenderId} TEXT NOT NULL,
         ${AppDbConstants.colBody} TEXT NOT NULL,
         ${AppDbConstants.colReceivedAt} TEXT NOT NULL,
         ${AppDbConstants.colStatus} TEXT NOT NULL,
-        ${AppDbConstants.colParsedAmount} REAL,
+        ${AppDbConstants.colParsedAmount} INTEGER,
         ${AppDbConstants.colParsedMerchant} TEXT,
         ${AppDbConstants.colFailureReason} TEXT,
         ${AppDbConstants.colCreatedAt} TEXT NOT NULL
@@ -120,7 +120,7 @@ class AppDatabase {
 
     await db.execute('''
       CREATE TABLE ${AppDbConstants.tableBankSenders} (
-        ${AppDbConstants.colId} INTEGER PRIMARY KEY AUTOINCREMENT,
+        ${AppDbConstants.colId} TEXT PRIMARY KEY,
         ${AppDbConstants.colSenderCode} TEXT NOT NULL UNIQUE,
         ${AppDbConstants.colBankName} TEXT NOT NULL,
         ${AppDbConstants.colIsEnabled} INTEGER NOT NULL DEFAULT 1,
@@ -136,17 +136,17 @@ class AppDatabase {
   Future<void> _createV2Tables(DatabaseExecutor db) async {
     await db.execute('''
       CREATE TABLE IF NOT EXISTS ${AppDbConstants.tableAccounts} (
-        ${AppDbConstants.colId} INTEGER PRIMARY KEY AUTOINCREMENT,
+        ${AppDbConstants.colId} TEXT PRIMARY KEY,
         ${AppDbConstants.colAccountMask} TEXT NOT NULL UNIQUE,
         ${AppDbConstants.colBankName} TEXT,
-        ${AppDbConstants.colLatestBalance} REAL NOT NULL,
+        ${AppDbConstants.colLatestBalance} INTEGER NOT NULL,
         ${AppDbConstants.colBalanceUpdatedAt} TEXT NOT NULL
       )
     ''');
 
     await db.execute('''
       CREATE TABLE IF NOT EXISTS ${AppDbConstants.tableMerchantRules} (
-        ${AppDbConstants.colId} INTEGER PRIMARY KEY AUTOINCREMENT,
+        ${AppDbConstants.colId} TEXT PRIMARY KEY,
         ${AppDbConstants.colMerchantPattern} TEXT NOT NULL UNIQUE,
         ${AppDbConstants.colCategoryName} TEXT NOT NULL,
         ${AppDbConstants.colUpdatedAt} TEXT NOT NULL
@@ -155,8 +155,18 @@ class AppDatabase {
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
-    if (oldVersion < 2) {
-      await _createV2Tables(db);
+    // Drop all tables and recreate to enforce new schema (TEXT UUID, INTEGER amounts)
+    // In a real production environment with user data, a data migration script would be used.
+    // Given the major schema rewrite, we are recreating.
+    if (oldVersion < 3) {
+      await db.execute('DROP TABLE IF EXISTS ${AppDbConstants.tableCategories}');
+      await db.execute('DROP TABLE IF EXISTS ${AppDbConstants.tableTransactions}');
+      await db.execute('DROP TABLE IF EXISTS ${AppDbConstants.tableBudgets}');
+      await db.execute('DROP TABLE IF EXISTS ${AppDbConstants.tableSmsLogs}');
+      await db.execute('DROP TABLE IF EXISTS ${AppDbConstants.tableBankSenders}');
+      await db.execute('DROP TABLE IF EXISTS ${AppDbConstants.tableAccounts}');
+      await db.execute('DROP TABLE IF EXISTS ${AppDbConstants.tableMerchantRules}');
+      await _onCreate(db, newVersion);
     }
   }
 

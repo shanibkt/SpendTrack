@@ -1,11 +1,13 @@
 import 'package:equatable/equatable.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../../util/app_db_constants.dart';
+import '../../../util/money_math.dart';
 import '../transaction/transaction_model.dart';
 import 'bank_sender_model.dart';
 
 class SmsLogModel extends Equatable {
-  final int? id;
+  final String? id;
   final String senderId;
   final String body;
   final DateTime receivedAt;
@@ -28,24 +30,26 @@ class SmsLogModel extends Equatable {
   });
 
   factory SmsLogModel.fromMap(Map<String, Object?> map) => SmsLogModel(
-    id: map[AppDbConstants.colId] as int?,
+    id: map[AppDbConstants.colId] as String?,
     senderId: map[AppDbConstants.colSenderId] as String,
     body: map[AppDbConstants.colBody] as String,
     receivedAt: DateTime.parse(map[AppDbConstants.colReceivedAt] as String),
     status: map[AppDbConstants.colStatus] as String,
-    parsedAmount: (map[AppDbConstants.colParsedAmount] as num?)?.toDouble(),
+    parsedAmount: map[AppDbConstants.colParsedAmount] != null 
+        ? MoneyMath.fromPaise(map[AppDbConstants.colParsedAmount] as int) 
+        : null,
     parsedMerchant: map[AppDbConstants.colParsedMerchant] as String?,
     failureReason: map[AppDbConstants.colFailureReason] as String?,
     createdAt: DateTime.parse(map[AppDbConstants.colCreatedAt] as String),
   );
 
   Map<String, Object?> toMap() => {
-    if (id != null) AppDbConstants.colId: id,
+    AppDbConstants.colId: id ?? const Uuid().v4(),
     AppDbConstants.colSenderId: senderId,
     AppDbConstants.colBody: body,
     AppDbConstants.colReceivedAt: receivedAt.toIso8601String(),
     AppDbConstants.colStatus: status,
-    AppDbConstants.colParsedAmount: parsedAmount,
+    AppDbConstants.colParsedAmount: parsedAmount != null ? MoneyMath.toPaise(parsedAmount!) : null,
     AppDbConstants.colParsedMerchant: parsedMerchant,
     AppDbConstants.colFailureReason: failureReason,
     AppDbConstants.colCreatedAt: createdAt.toIso8601String(),

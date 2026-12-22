@@ -1,13 +1,15 @@
 import 'package:equatable/equatable.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../../util/app_constants.dart';
 import '../../../util/app_db_constants.dart';
+import '../../../util/money_math.dart';
 
 class TransactionModel extends Equatable {
-  final int? id;
+  final String? id;
   final double amount;
   final String type; // expense | income | transfer | refund
-  final int? categoryId;
+  final String? categoryId;
   final String categoryName;
   final String merchant;
   final String? description;
@@ -53,10 +55,10 @@ class TransactionModel extends Equatable {
 
   factory TransactionModel.fromMap(Map<String, Object?> map) =>
       TransactionModel(
-        id: map[AppDbConstants.colId] as int?,
-        amount: (map[AppDbConstants.colAmount] as num).toDouble(),
+        id: map[AppDbConstants.colId] as String?,
+        amount: MoneyMath.fromPaise(map[AppDbConstants.colAmount] as int),
         type: map[AppDbConstants.colType] as String,
-        categoryId: map[AppDbConstants.colCategoryId] as int?,
+        categoryId: map[AppDbConstants.colCategoryId] as String?,
         categoryName: map[AppDbConstants.colCategoryName] as String,
         merchant: map[AppDbConstants.colMerchant] as String,
         description: map[AppDbConstants.colDescription] as String?,
@@ -79,8 +81,8 @@ class TransactionModel extends Equatable {
       );
 
   Map<String, Object?> toMap() => {
-    if (id != null) AppDbConstants.colId: id,
-    AppDbConstants.colAmount: amount,
+    AppDbConstants.colId: id ?? const Uuid().v4(),
+    AppDbConstants.colAmount: MoneyMath.toPaise(amount),
     AppDbConstants.colType: type,
     AppDbConstants.colCategoryId: categoryId,
     AppDbConstants.colCategoryName: categoryName,
@@ -101,10 +103,10 @@ class TransactionModel extends Equatable {
   };
 
   TransactionModel copyWith({
-    int? id,
+    String? id,
     double? amount,
     String? type,
-    int? categoryId,
+    String? categoryId,
     String? categoryName,
     String? merchant,
     String? description,
