@@ -146,6 +146,7 @@ class CommonMethods {
       case AppConstants.typeIncome:
       case AppConstants.typeRefund:
       case AppConstants.smsStatusParsed:
+      case AppConstants.smsStatusLinked:
       case 'active':
         return (
           textColor: AppColor.incomeGreen,

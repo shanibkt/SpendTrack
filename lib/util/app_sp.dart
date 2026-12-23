@@ -15,6 +15,7 @@ class AppSp {
   static const String _keyAutoTracking = 'auto_tracking_enabled';
   static const String _keySmsPermission = 'sms_permission_granted';
   static const String _keyLastScanIso = 'last_sms_scan_iso';
+  static const String _keySmsWatermarkIso = 'sms_watermark_iso';
   static const String _keyScanFrequency = 'sms_scan_frequency';
   static const String _keyDetectTransfers = 'detect_transfers';
   static const String _keyDetectRefunds = 'detect_refunds';
@@ -96,6 +97,22 @@ class AppSp {
   static Future<void> clearLastScanTime() async {
     final p = await _getPrefs();
     await p.remove(_keyLastScanIso);
+  }
+
+  static DateTime? get smsWatermarkTime {
+    final raw = _prefs?.getString(_keySmsWatermarkIso);
+    if (raw == null || raw.isEmpty) return null;
+    return DateTime.tryParse(raw);
+  }
+
+  static Future<void> setSmsWatermarkTime(DateTime dt) async {
+    final p = await _getPrefs();
+    await p.setString(_keySmsWatermarkIso, dt.toIso8601String());
+  }
+
+  static Future<void> clearSmsWatermarkTime() async {
+    final p = await _getPrefs();
+    await p.remove(_keySmsWatermarkIso);
   }
 
   static String get scanFrequency =>

@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 import '../../util/app_db_constants.dart';
 import '../../util/money_math.dart';
 import 'seed_data.dart';
+import 'sms/sms_parser_engine.dart';
 
 /// Singleton SQLite database manager for SpendTrack.
 class AppDatabase {
@@ -141,7 +142,195 @@ class AppDatabase {
 
   Future<void> _onCreate(Database db, int version) async {
     await _createV3Tables(db);
+    await _applyV4Schema(db, backfillFromExisting: false);
     await SeedData.seedDefaultCategoriesAndSenders(db);
+  }
+
+  Future<void> _applyV4Schema(
+    Database db, {
+    required bool backfillFromExisting,
+  }) async {
+    // 1. Add sms_id and tx_date_ms columns to transactions if missing
+    final txColumns = await db.rawQuery(
+      'PRAGMA table_info(${AppDbConstants.tableTransactions})',
+    );
+    final existingTxCols = txColumns
+        .map((c) => c['name']?.toString() ?? '')
+        .toSet();
+
+    if (!existingTxCols.contains(AppDbConstants.colSmsId)) {
+      await db.execute(
+        'ALTER TABLE ${AppDbConstants.tableTransactions} ADD COLUMN ${AppDbConstants.colSmsId} TEXT',
+      );
+    }
+    if (!existingTxCols.contains(AppDbConstants.colTxDateMs)) {
+      await db.execute(
+        'ALTER TABLE ${AppDbConstants.tableTransactions} ADD COLUMN ${AppDbConstants.colTxDateMs} INTEGER',
+      );
+    }
+
+    // 2. Create processed_sms registry for O(1) already-read SMS skipping
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS ${AppDbConstants.tableProcessedSms} (
+        ${AppDbConstants.colId} TEXT PRIMARY KEY,
+        ${AppDbConstants.colSmsId} TEXT UNIQUE,
+        ${AppDbConstants.colSmsHash} TEXT UNIQUE,
+        ${AppDbConstants.colBodyFingerprint} TEXT,
+        ${AppDbConstants.colReceivedAtMs} INTEGER NOT NULL,
+        ${AppDbConstants.colStatus} TEXT NOT NULL,
+        ${AppDbConstants.colTransactionId} TEXT,
+        ${AppDbConstants.colCreatedAt} TEXT NOT NULL
+      )
+    ''');
+
+    // 3. Indexes for fast dedupe, linking, and already-read lookups
+    await db.execute('''
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_tx_sms_id
+      ON ${AppDbConstants.tableTransactions}(${AppDbConstants.colSmsId})
+      WHERE ${AppDbConstants.colSmsId} IS NOT NULL
+    ''');
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_tx_amount_date
+      ON ${AppDbConstants.tableTransactions}(${AppDbConstants.colAmount}, ${AppDbConstants.colTxDateMs})
+    ''');
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_tx_ref
+      ON ${AppDbConstants.tableTransactions}(${AppDbConstants.colReferenceNumber})
+      WHERE ${AppDbConstants.colReferenceNumber} IS NOT NULL
+    ''');
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_processed_fingerprint
+      ON ${AppDbConstants.tableProcessedSms}(${AppDbConstants.colBodyFingerprint}, ${AppDbConstants.colReceivedAtMs})
+    ''');
+
+    if (!backfillFromExisting) return;
+
+    const uuid = Uuid();
+    final nowIso = DateTime.now().toIso8601String();
+
+    // Backfill tx_date_ms and seed processed_sms from existing transactions
+    final txRows = await db.query(
+      AppDbConstants.tableTransactions,
+      columns: [
+        AppDbConstants.colId,
+        AppDbConstants.colTransactionDate,
+        AppDbConstants.colTxDateMs,
+        AppDbConstants.colSmsId,
+        AppDbConstants.colSmsHash,
+        AppDbConstants.colSmsSender,
+        AppDbConstants.colOriginalSms,
+        AppDbConstants.colCreatedAt,
+      ],
+    );
+    final batch = db.batch();
+    for (final row in txRows) {
+      final id = row[AppDbConstants.colId]?.toString();
+      final dateStr = row[AppDbConstants.colTransactionDate]?.toString() ?? '';
+      final parsedDate = DateTime.tryParse(dateStr);
+      final dateMs =
+          (row[AppDbConstants.colTxDateMs] as num?)?.toInt() ??
+          parsedDate?.millisecondsSinceEpoch;
+      if (id != null && row[AppDbConstants.colTxDateMs] == null && dateMs != null) {
+        batch.update(
+          AppDbConstants.tableTransactions,
+          {AppDbConstants.colTxDateMs: dateMs},
+          where: '${AppDbConstants.colId} = ?',
+          whereArgs: [id],
+        );
+      }
+
+      final smsId = row[AppDbConstants.colSmsId]?.toString();
+      final smsHash = row[AppDbConstants.colSmsHash]?.toString();
+      final sender = row[AppDbConstants.colSmsSender]?.toString();
+      final origSms = row[AppDbConstants.colOriginalSms]?.toString();
+      if (dateMs != null &&
+          ((smsId != null && smsId.isNotEmpty) ||
+              (smsHash != null && smsHash.isNotEmpty))) {
+        final hasBody =
+            sender != null &&
+            sender.isNotEmpty &&
+            origSms != null &&
+            origSms.isNotEmpty;
+        final fp = hasBody
+            ? SmsParserEngine.computeBodyFingerprint(sender, origSms)
+            : null;
+        final createdIso =
+            row[AppDbConstants.colCreatedAt]?.toString() ?? nowIso;
+        batch.insert(
+          AppDbConstants.tableProcessedSms,
+          {
+            AppDbConstants.colId: uuid.v4(),
+            AppDbConstants.colSmsId: (smsId != null && smsId.isNotEmpty)
+                ? smsId
+                : null,
+            AppDbConstants.colSmsHash: (smsHash != null && smsHash.isNotEmpty)
+                ? smsHash
+                : null,
+            AppDbConstants.colBodyFingerprint: fp,
+            AppDbConstants.colReceivedAtMs: dateMs,
+            AppDbConstants.colStatus: 'parsed',
+            AppDbConstants.colTransactionId: id,
+            AppDbConstants.colCreatedAt: createdIso,
+          },
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+        // Seed normalized v4 hash alongside any legacy v3 hash so the first
+        // scan after upgrade skips already-recorded SMS in O(1).
+        if (hasBody && parsedDate != null) {
+          final normHash = SmsParserEngine.computeSmsHash(
+            sender,
+            origSms,
+            parsedDate,
+          );
+          if (normHash != smsHash) {
+            batch.insert(
+              AppDbConstants.tableProcessedSms,
+              {
+                AppDbConstants.colId: uuid.v4(),
+                AppDbConstants.colSmsId: null,
+                AppDbConstants.colSmsHash: normHash,
+                AppDbConstants.colBodyFingerprint: fp,
+                AppDbConstants.colReceivedAtMs: dateMs,
+                AppDbConstants.colStatus: 'parsed',
+                AppDbConstants.colTransactionId: id,
+                AppDbConstants.colCreatedAt: createdIso,
+              },
+              conflictAlgorithm: ConflictAlgorithm.ignore,
+            );
+          }
+        }
+      }
+    }
+
+    // Seed processed_sms from existing sms_logs so previously read OTP/promo/parsed
+    // messages stay skipped after upgrading from v3 -> v4.
+    final logRows = await db.query(AppDbConstants.tableSmsLogs);
+    for (final row in logRows) {
+      final sender = row[AppDbConstants.colSenderId]?.toString() ?? '';
+      final body = row[AppDbConstants.colBody]?.toString() ?? '';
+      final receivedStr = row[AppDbConstants.colReceivedAt]?.toString() ?? '';
+      final receivedAt = DateTime.tryParse(receivedStr);
+      if (sender.isEmpty || body.isEmpty || receivedAt == null) continue;
+      final hash = SmsParserEngine.computeSmsHash(sender, body, receivedAt);
+      final fp = SmsParserEngine.computeBodyFingerprint(sender, body);
+      batch.insert(
+        AppDbConstants.tableProcessedSms,
+        {
+          AppDbConstants.colId: uuid.v4(),
+          AppDbConstants.colSmsId: null,
+          AppDbConstants.colSmsHash: hash,
+          AppDbConstants.colBodyFingerprint: fp,
+          AppDbConstants.colReceivedAtMs: receivedAt.millisecondsSinceEpoch,
+          AppDbConstants.colStatus:
+              row[AppDbConstants.colStatus]?.toString() ?? 'ignored',
+          AppDbConstants.colTransactionId: null,
+          AppDbConstants.colCreatedAt:
+              row[AppDbConstants.colCreatedAt]?.toString() ?? nowIso,
+        },
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
+    }
+    await batch.commit(noResult: true);
   }
 
   Future<void> _createV2Tables(DatabaseExecutor db) async {
@@ -404,6 +593,10 @@ class AppDatabase {
         await db.execute('DROP TABLE IF EXISTS ${table}_old');
       }
     }
+
+    if (oldVersion < 4) {
+      await _applyV4Schema(db, backfillFromExisting: true);
+    }
   }
 
   /// Clears all user financial records and re-seeds default categories & bank senders.
@@ -413,6 +606,7 @@ class AppDatabase {
       await txn.delete(AppDbConstants.tableTransactions);
       await txn.delete(AppDbConstants.tableBudgets);
       await txn.delete(AppDbConstants.tableSmsLogs);
+      await txn.delete(AppDbConstants.tableProcessedSms);
       await txn.delete(AppDbConstants.tableAccounts);
       await txn.delete(AppDbConstants.tableMerchantRules);
       await txn.delete(AppDbConstants.tableCategories);

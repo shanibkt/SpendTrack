@@ -75,29 +75,32 @@ class ExportTransactionsCsv extends SettingsEvent {
 
 class RestoreLocalBackup extends SettingsEvent {
   final String filePath;
+  final ImportMode mode;
 
-  const RestoreLocalBackup(this.filePath);
+  const RestoreLocalBackup(this.filePath, {this.mode = ImportMode.merge});
 
   @override
-  List<Object?> get props => [filePath];
+  List<Object?> get props => [filePath, mode];
 }
 
 class RestoreBackupFromJson extends SettingsEvent {
   final String jsonContent;
+  final ImportMode mode;
 
-  const RestoreBackupFromJson(this.jsonContent);
+  const RestoreBackupFromJson(this.jsonContent, {this.mode = ImportMode.merge});
 
   @override
-  List<Object?> get props => [jsonContent];
+  List<Object?> get props => [jsonContent, mode];
 }
 
 class RestoreBackupFromCsv extends SettingsEvent {
   final String csvContent;
+  final ImportMode mode;
 
-  const RestoreBackupFromCsv(this.csvContent);
+  const RestoreBackupFromCsv(this.csvContent, {this.mode = ImportMode.merge});
 
   @override
-  List<Object?> get props => [csvContent];
+  List<Object?> get props => [csvContent, mode];
 }
 
 class ShareBackupFile extends SettingsEvent {
@@ -110,7 +113,12 @@ class ShareBackupFile extends SettingsEvent {
 }
 
 class PickAndRestoreBackup extends SettingsEvent {
-  const PickAndRestoreBackup();
+  final ImportMode mode;
+
+  const PickAndRestoreBackup({this.mode = ImportMode.merge});
+
+  @override
+  List<Object?> get props => [mode];
 }
 
 class DeleteAllAppData extends SettingsEvent {

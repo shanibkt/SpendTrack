@@ -21,6 +21,7 @@ class TransactionModel extends Equatable {
   final String detectionSource; // sms | manual
   final String? originalSms;
   final String? smsSender;
+  final String? smsId;
   final String? smsHash;
   final String? notes;
   final DateTime createdAt;
@@ -42,6 +43,7 @@ class TransactionModel extends Equatable {
     this.detectionSource = AppConstants.sourceManual,
     this.originalSms,
     this.smsSender,
+    this.smsId,
     this.smsHash,
     this.notes,
     required this.createdAt,
@@ -64,10 +66,14 @@ class TransactionModel extends Equatable {
         merchant: (map[AppDbConstants.colMerchant] as String?) ?? '',
         description: map[AppDbConstants.colDescription] as String?,
         transactionDate:
-            DateTime.tryParse(
-              map[AppDbConstants.colTransactionDate]?.toString() ?? '',
-            ) ??
-            DateTime.now(),
+            (map[AppDbConstants.colTxDateMs] is num)
+            ? DateTime.fromMillisecondsSinceEpoch(
+                (map[AppDbConstants.colTxDateMs] as num).toInt(),
+              )
+            : (DateTime.tryParse(
+                    map[AppDbConstants.colTransactionDate]?.toString() ?? '',
+                  ) ??
+                  DateTime.now()),
         accountMask: map[AppDbConstants.colAccountMask] as String?,
         bankName: map[AppDbConstants.colBankName] as String?,
         paymentMethod: map[AppDbConstants.colPaymentMethod] as String? ?? 'UPI',
@@ -77,6 +83,7 @@ class TransactionModel extends Equatable {
             AppConstants.sourceManual,
         originalSms: map[AppDbConstants.colOriginalSms] as String?,
         smsSender: map[AppDbConstants.colSmsSender] as String?,
+        smsId: map[AppDbConstants.colSmsId] as String?,
         smsHash: map[AppDbConstants.colSmsHash] as String?,
         notes: map[AppDbConstants.colNotes] as String?,
         createdAt:
@@ -100,6 +107,7 @@ class TransactionModel extends Equatable {
     AppDbConstants.colMerchant: merchant,
     AppDbConstants.colDescription: description,
     AppDbConstants.colTransactionDate: transactionDate.toIso8601String(),
+    AppDbConstants.colTxDateMs: transactionDate.millisecondsSinceEpoch,
     AppDbConstants.colAccountMask: accountMask,
     AppDbConstants.colBankName: bankName,
     AppDbConstants.colPaymentMethod: paymentMethod,
@@ -107,6 +115,7 @@ class TransactionModel extends Equatable {
     AppDbConstants.colDetectionSource: detectionSource,
     AppDbConstants.colOriginalSms: originalSms,
     AppDbConstants.colSmsSender: smsSender,
+    AppDbConstants.colSmsId: smsId,
     AppDbConstants.colSmsHash: smsHash,
     AppDbConstants.colNotes: notes,
     AppDbConstants.colCreatedAt: createdAt.toIso8601String(),
@@ -129,6 +138,7 @@ class TransactionModel extends Equatable {
     String? detectionSource,
     String? originalSms,
     String? smsSender,
+    String? smsId,
     String? smsHash,
     String? notes,
     bool clearNotes = false,
@@ -151,6 +161,7 @@ class TransactionModel extends Equatable {
       detectionSource: detectionSource ?? this.detectionSource,
       originalSms: originalSms ?? this.originalSms,
       smsSender: smsSender ?? this.smsSender,
+      smsId: smsId ?? this.smsId,
       smsHash: smsHash ?? this.smsHash,
       notes: clearNotes ? null : (notes ?? this.notes),
       createdAt: createdAt ?? this.createdAt,
@@ -175,6 +186,7 @@ class TransactionModel extends Equatable {
     detectionSource,
     originalSms,
     smsSender,
+    smsId,
     smsHash,
     notes,
     createdAt,

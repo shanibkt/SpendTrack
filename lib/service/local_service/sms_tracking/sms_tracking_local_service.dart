@@ -66,7 +66,11 @@ class SmsTrackingLocalService {
         final cnt = (row['cnt'] as num?)?.toInt() ?? 0;
         switch (s) {
           case AppConstants.smsStatusParsed:
-            parsed = cnt;
+            parsed += cnt;
+            break;
+          case AppConstants.smsStatusLinked:
+            // Linked entries attach SMS metadata onto already-existing rows
+            // (counted via smsTxCount when source is SMS), so do not double-count.
             break;
           case AppConstants.smsStatusIgnored:
             ignored = cnt;
@@ -219,107 +223,476 @@ class SmsTrackingLocalService {
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
-  Future<bool> _isDuplicateTransaction(
+  Future<({Set<String> smsIds, Set<String> smsHashes})> _loadProcessedSets(
+    Database db,
+  ) async {
+    final rows = await db.query(
+      AppDbConstants.tableProcessedSms,
+      columns: [AppDbConstants.colSmsId, AppDbConstants.colSmsHash],
+    );
+    final ids = <String>{};
+    final hashes = <String>{};
+    for (final row in rows) {
+      final id = row[AppDbConstants.colSmsId]?.toString();
+      final hash = row[AppDbConstants.colSmsHash]?.toString();
+      if (id != null && id.isNotEmpty) ids.add(id);
+      if (hash != null && hash.isNotEmpty) hashes.add(hash);
+    }
+    return (smsIds: ids, smsHashes: hashes);
+  }
+
+  Future<bool> _isAlreadyProcessed(
+    DatabaseExecutor db, {
+    required String? smsId,
+    required String smsHash,
+  }) async {
+    if (smsId != null && smsId.isNotEmpty) {
+      final byId = await db.query(
+        AppDbConstants.tableProcessedSms,
+        columns: [AppDbConstants.colId],
+        where: '${AppDbConstants.colSmsId} = ?',
+        whereArgs: [smsId],
+        limit: 1,
+      );
+      if (byId.isNotEmpty) return true;
+    }
+    final byHash = await db.query(
+      AppDbConstants.tableProcessedSms,
+      columns: [AppDbConstants.colId],
+      where: '${AppDbConstants.colSmsHash} = ?',
+      whereArgs: [smsHash],
+      limit: 1,
+    );
+    return byHash.isNotEmpty;
+  }
+
+  Future<void> _recordProcessedSms(
+    DatabaseExecutor db, {
+    required String? smsId,
+    required String smsHash,
+    required String bodyFingerprint,
+    required DateTime receivedAt,
+    required String status,
+    String? transactionId,
+  }) async {
+    final persistId = SmsParserEngine.persistableSmsId(smsId);
+    final existingById = persistId != null
+        ? await db.query(
+            AppDbConstants.tableProcessedSms,
+            columns: [AppDbConstants.colId, AppDbConstants.colSmsHash],
+            where: '${AppDbConstants.colSmsId} = ?',
+            whereArgs: [persistId],
+            limit: 1,
+          )
+        : const <Map<String, Object?>>[];
+    final existingByHash = await db.query(
+      AppDbConstants.tableProcessedSms,
+      columns: [AppDbConstants.colId, AppDbConstants.colSmsId],
+      where: '${AppDbConstants.colSmsHash} = ?',
+      whereArgs: [smsHash],
+      limit: 1,
+    );
+
+    if (existingById.isNotEmpty && existingByHash.isNotEmpty) {
+      return;
+    }
+    if (existingByHash.isNotEmpty && persistId != null) {
+      final hashRow = existingByHash.first;
+      final rowSmsId = hashRow[AppDbConstants.colSmsId]?.toString();
+      if (rowSmsId == null || rowSmsId.isEmpty) {
+        await db.update(
+          AppDbConstants.tableProcessedSms,
+          {AppDbConstants.colSmsId: persistId},
+          where: '${AppDbConstants.colId} = ?',
+          whereArgs: [hashRow[AppDbConstants.colId]],
+        );
+        return;
+      }
+    }
+    if (existingById.isNotEmpty) {
+      final idRow = existingById.first;
+      final rowHash = idRow[AppDbConstants.colSmsHash]?.toString();
+      if (rowHash == null || rowHash.isEmpty) {
+        await db.update(
+          AppDbConstants.tableProcessedSms,
+          {AppDbConstants.colSmsHash: smsHash},
+          where: '${AppDbConstants.colId} = ?',
+          whereArgs: [idRow[AppDbConstants.colId]],
+        );
+        return;
+      }
+    }
+
+    final safeSmsId = existingById.isEmpty ? persistId : null;
+    final safeHash = existingByHash.isEmpty ? smsHash : null;
+    if (safeSmsId == null && safeHash == null) return;
+
+    await db.insert(
+      AppDbConstants.tableProcessedSms,
+      {
+        AppDbConstants.colId: const Uuid().v4(),
+        AppDbConstants.colSmsId: safeSmsId,
+        AppDbConstants.colSmsHash: safeHash,
+        AppDbConstants.colBodyFingerprint: bodyFingerprint,
+        AppDbConstants.colReceivedAtMs: receivedAt.millisecondsSinceEpoch,
+        AppDbConstants.colStatus: status,
+        AppDbConstants.colTransactionId: transactionId,
+        AppDbConstants.colCreatedAt: DateTime.now().toIso8601String(),
+      },
+      conflictAlgorithm: ConflictAlgorithm.ignore,
+    );
+  }
+
+  Future<_TxMatch?> _matchExistingTransaction(
     DatabaseExecutor db,
     TransactionModel tx,
   ) async {
     final amountPaise = MoneyMath.toPaise(tx.amount);
-    if (tx.smsHash != null) {
+    final txDateMs = tx.transactionDate.millisecondsSinceEpoch;
+    final incomingNormBody = SmsParserEngine.normalizeBody(
+      tx.originalSms ?? '',
+    ).toLowerCase();
+    final incomingHasRealId =
+        tx.smsId != null && !SmsParserEngine.isSyntheticSmsId(tx.smsId);
+
+    _TxMatch toMatch(Map<String, Object?> row, {required bool forceLink}) {
+      final existingSmsId = row[AppDbConstants.colSmsId]?.toString();
+      final existingHash = row[AppDbConstants.colSmsHash]?.toString();
+      final existingOrig = row[AppDbConstants.colOriginalSms]?.toString();
+      final existingSender = row[AppDbConstants.colSmsSender]?.toString();
+      final existingRef = row[AppDbConstants.colReferenceNumber]?.toString();
+      final needsUpgrade =
+          forceLink ||
+          existingSmsId == null ||
+          existingSmsId.isEmpty ||
+          (SmsParserEngine.isSyntheticSmsId(existingSmsId) &&
+              incomingHasRealId);
+      return _TxMatch(
+        id: row[AppDbConstants.colId].toString(),
+        smsId: existingSmsId,
+        smsHash: existingHash,
+        originalSms: existingOrig,
+        smsSender: existingSender,
+        referenceNumber: existingRef,
+        isLink: needsUpgrade,
+      );
+    }
+
+    const matchCols = [
+      AppDbConstants.colId,
+      AppDbConstants.colSmsId,
+      AppDbConstants.colSmsHash,
+      AppDbConstants.colOriginalSms,
+      AppDbConstants.colSmsSender,
+      AppDbConstants.colReferenceNumber,
+      AppDbConstants.colBankName,
+      AppDbConstants.colAccountMask,
+      AppDbConstants.colDetectionSource,
+      AppDbConstants.colPaymentMethod,
+      AppDbConstants.colTransactionDate,
+      AppDbConstants.colTxDateMs,
+    ];
+
+    // Tier 1: Exact Android/live sms_id
+    if (tx.smsId != null && tx.smsId!.isNotEmpty) {
+      final byId = await db.query(
+        AppDbConstants.tableTransactions,
+        columns: matchCols,
+        where: '${AppDbConstants.colSmsId} = ?',
+        whereArgs: [tx.smsId],
+        limit: 1,
+      );
+      if (byId.isNotEmpty) {
+        return toMatch(byId.first, forceLink: false);
+      }
+    }
+
+    // Tier 2: Exact normalized sms_hash
+    if (tx.smsHash != null && tx.smsHash!.isNotEmpty) {
       final byHash = await db.query(
         AppDbConstants.tableTransactions,
-        columns: [AppDbConstants.colId],
+        columns: matchCols,
         where: '${AppDbConstants.colSmsHash} = ?',
         whereArgs: [tx.smsHash],
         limit: 1,
       );
-      if (byHash.isNotEmpty) return true;
+      if (byHash.isNotEmpty) {
+        return toMatch(byHash.first, forceLink: false);
+      }
     }
 
+    final compatibleTypes = SmsParserEngine.compatibleDedupeTypes(tx.type);
+    final typePlaceholders = List.filled(compatibleTypes.length, '?').join(', ');
+
+    // Tier 3: Normalized reference number + amount + compatible direction
     if (tx.referenceNumber != null && tx.referenceNumber!.isNotEmpty) {
       final byRef = await db.query(
         AppDbConstants.tableTransactions,
-        columns: [AppDbConstants.colId],
+        columns: matchCols,
         where:
-            '${AppDbConstants.colReferenceNumber} = ? AND ${AppDbConstants.colAmount} = ? AND ${AppDbConstants.colType} = ?',
-        whereArgs: [tx.referenceNumber, amountPaise, tx.type],
+            'UPPER(${AppDbConstants.colReferenceNumber}) = ? AND '
+            '${AppDbConstants.colAmount} = ? AND '
+            '${AppDbConstants.colType} IN ($typePlaceholders)',
+        whereArgs: [
+          tx.referenceNumber!.trim().toUpperCase(),
+          amountPaise,
+          ...compatibleTypes,
+        ],
         limit: 1,
       );
-      if (byRef.isNotEmpty) return true;
+      if (byRef.isNotEmpty) {
+        return toMatch(byRef.first, forceLink: false);
+      }
     }
 
-    if (tx.originalSms != null && tx.originalSms!.isNotEmpty) {
-      final windowStart = tx.transactionDate
-          .subtract(const Duration(seconds: 60))
-          .toIso8601String();
-      final windowEnd = tx.transactionDate
-          .add(const Duration(seconds: 60))
-          .toIso8601String();
-      final byWindow = await db.query(
-        AppDbConstants.tableTransactions,
-        columns: [AppDbConstants.colId],
-        where:
-            '${AppDbConstants.colOriginalSms} = ? AND ${AppDbConstants.colAmount} = ? AND ${AppDbConstants.colTransactionDate} >= ? AND ${AppDbConstants.colTransactionDate} <= ?',
-        whereArgs: [tx.originalSms, amountPaise, windowStart, windowEnd],
-        limit: 1,
-      );
-      if (byWindow.isNotEmpty) return true;
-    }
+    // Query window covering ±15 min AND the entire local calendar day
+    // (to support time-less CSV rows stored at 00:00:00).
+    const bodyWindowMs = 10 * 60 * 1000;
+    const importedWindowMs = 15 * 60 * 1000;
+    const manualNoBankWindowMs = 2 * 60 * 1000;
 
-    // Fallback for imported (CSV/JSON) or manual entries that lack smsHash/originalSms.
-    // CSV timestamps only have minute precision (HH:mm:00), so match within ±2 minutes
-    // on exact amount and compatible direction (debit vs credit).
-    final importedWindowStart = tx.transactionDate
-        .subtract(const Duration(minutes: 2))
-        .toIso8601String();
-    final importedWindowEnd = tx.transactionDate
-        .add(const Duration(minutes: 2))
-        .toIso8601String();
-    final compatibleTypes = _compatibleDedupeTypes(tx.type);
-    final typePlaceholders = List.filled(compatibleTypes.length, '?').join(', ');
-    final byImported = await db.query(
+    final localDt = tx.transactionDate;
+    final dayStartMs = DateTime(
+      localDt.year,
+      localDt.month,
+      localDt.day,
+    ).millisecondsSinceEpoch;
+    final dayEndMs = DateTime(
+      localDt.year,
+      localDt.month,
+      localDt.day,
+      23,
+      59,
+      59,
+      999,
+    ).millisecondsSinceEpoch;
+
+    final queryStartMs = (txDateMs - importedWindowMs) < dayStartMs
+        ? (txDateMs - importedWindowMs)
+        : dayStartMs;
+    final queryEndMs = (txDateMs + importedWindowMs) > dayEndMs
+        ? (txDateMs + importedWindowMs)
+        : dayEndMs;
+
+    final candidates = await db.query(
       AppDbConstants.tableTransactions,
-      columns: [AppDbConstants.colId, AppDbConstants.colBankName],
+      columns: matchCols,
       where:
-          '${AppDbConstants.colSmsHash} IS NULL AND '
-          '(${AppDbConstants.colOriginalSms} IS NULL OR ${AppDbConstants.colOriginalSms} = \'\') AND '
           '${AppDbConstants.colAmount} = ? AND '
           '${AppDbConstants.colType} IN ($typePlaceholders) AND '
-          '${AppDbConstants.colTransactionDate} >= ? AND '
-          '${AppDbConstants.colTransactionDate} <= ?',
+          '${AppDbConstants.colTxDateMs} >= ? AND '
+          '${AppDbConstants.colTxDateMs} <= ?',
       whereArgs: [
         amountPaise,
         ...compatibleTypes,
-        importedWindowStart,
-        importedWindowEnd,
+        queryStartMs,
+        queryEndMs,
       ],
     );
-    for (final row in byImported) {
-      final existingBank = (row[AppDbConstants.colBankName] as String?)
-          ?.trim()
-          .toLowerCase();
-      final incomingBank = tx.bankName?.trim().toLowerCase();
-      if (existingBank != null &&
-          existingBank.isNotEmpty &&
-          incomingBank != null &&
-          incomingBank.isNotEmpty &&
-          !existingBank.contains(incomingBank) &&
-          !incomingBank.contains(existingBank)) {
+
+    int rowDateMs(Map<String, Object?> row) {
+      final rawMs = row[AppDbConstants.colTxDateMs];
+      if (rawMs is num) return rawMs.toInt();
+      final parsed = DateTime.tryParse(
+        row[AppDbConstants.colTransactionDate]?.toString() ?? '',
+      );
+      return parsed?.millisecondsSinceEpoch ?? 0;
+    }
+
+    // Tier 4: Live-to-inbox & carrier-duplicate reconciliation by normalized body
+    // within ±10 minutes (handles hour-boundary and SMSC-vs-inbox clock skew).
+    if (incomingNormBody.isNotEmpty) {
+      for (final row in candidates) {
+        final diffMs = (rowDateMs(row) - txDateMs).abs();
+        if (diffMs > bodyWindowMs) continue;
+        final existingOrig = SmsParserEngine.normalizeBody(
+          row[AppDbConstants.colOriginalSms]?.toString() ?? '',
+        ).toLowerCase();
+        if (existingOrig.isEmpty || existingOrig != incomingNormBody) continue;
+        final existingBank = row[AppDbConstants.colBankName]?.toString();
+        if (!SmsParserEngine.banksAreCompatible(existingBank, tx.bankName)) {
+          continue;
+        }
+        return toMatch(row, forceLink: false);
+      }
+    }
+
+    // Tier 5: Imported / Exported / Unlinked row matching (link, never override).
+    Map<String, Object?>? bestRow;
+    int bestScore = 1 << 30;
+    int bestDiffMs = 1 << 30;
+
+    for (final row in candidates) {
+      final existingSmsId = row[AppDbConstants.colSmsId]?.toString();
+      if (existingSmsId != null &&
+          existingSmsId.isNotEmpty &&
+          !SmsParserEngine.isSyntheticSmsId(existingSmsId) &&
+          existingSmsId != tx.smsId) {
+        // Already linked to a different real inbox SMS.
         continue;
       }
-      return true;
+
+      final existingOrig = SmsParserEngine.normalizeBody(
+        row[AppDbConstants.colOriginalSms]?.toString() ?? '',
+      ).toLowerCase();
+      if (existingOrig.isNotEmpty &&
+          incomingNormBody.isNotEmpty &&
+          existingOrig != incomingNormBody) {
+        // Already belongs to a different SMS body.
+        continue;
+      }
+
+      final existingBank = row[AppDbConstants.colBankName]?.toString();
+      if (!SmsParserEngine.banksAreCompatible(existingBank, tx.bankName)) {
+        continue;
+      }
+
+      final existingAccount = row[AppDbConstants.colAccountMask]?.toString();
+      if (!SmsParserEngine.accountsAreCompatible(
+        existingAccount,
+        tx.accountMask,
+      )) {
+        continue;
+      }
+
+      final existingMs = rowDateMs(row);
+      final existingDt = DateTime.fromMillisecondsSinceEpoch(existingMs);
+      final diffMs = (existingMs - txDateMs).abs();
+      final isMidnightRow =
+          existingDt.hour == 0 &&
+          existingDt.minute == 0 &&
+          existingDt.second == 0 &&
+          existingDt.millisecond == 0;
+      final existingSource =
+          row[AppDbConstants.colDetectionSource]?.toString() ?? '';
+      final existingMethod =
+          row[AppDbConstants.colPaymentMethod]?.toString() ?? '';
+      final hasBankOrAccount =
+          (existingBank != null && existingBank.trim().isNotEmpty) ||
+          (existingAccount != null && existingAccount.trim().isNotEmpty);
+
+      if (isMidnightRow) {
+        final sameDay =
+            existingDt.year == localDt.year &&
+            existingDt.month == localDt.month &&
+            existingDt.day == localDt.day;
+        if (!sameDay ||
+            (existingSource != AppConstants.sourceSms && !hasBankOrAccount)) {
+          continue;
+        }
+      } else if (existingSource == AppConstants.sourceManual &&
+          !hasBankOrAccount) {
+        if (existingMethod.toLowerCase() == 'cash') {
+          continue;
+        }
+        if (diffMs > manualNoBankWindowMs) continue;
+      } else {
+        if (diffMs > importedWindowMs) continue;
+      }
+
+      // Rank candidates: prefer matching bank + account + non-midnight proximity.
+      int score = 0;
+      if (SmsParserEngine.canonicalBankKey(existingBank) != null &&
+          SmsParserEngine.canonicalBankKey(existingBank) ==
+              SmsParserEngine.canonicalBankKey(tx.bankName)) {
+        score -= 100;
+      }
+      if (SmsParserEngine.extractAccountDigits(existingAccount) != null &&
+          SmsParserEngine.extractAccountDigits(existingAccount) ==
+              SmsParserEngine.extractAccountDigits(tx.accountMask)) {
+        score -= 100;
+      }
+      if (!isMidnightRow) {
+        score -= 20;
+      }
+
+      if (bestRow == null ||
+          score < bestScore ||
+          (score == bestScore && diffMs < bestDiffMs)) {
+        bestRow = row;
+        bestScore = score;
+        bestDiffMs = diffMs;
+      }
     }
 
-    return false;
+    if (bestRow != null) {
+      return toMatch(bestRow, forceLink: true);
+    }
+
+    return null;
   }
 
-  List<String> _compatibleDedupeTypes(String type) {
-    if (type == AppConstants.typeExpense || type == AppConstants.typeTransfer) {
-      return const [AppConstants.typeExpense, AppConstants.typeTransfer];
+  Future<void> _backfillSmsMetadata(
+    DatabaseExecutor db, {
+    required _TxMatch match,
+    required TransactionModel incomingTx,
+  }) async {
+    final updates = <String, Object?>{};
+    final incomingHasRealId =
+        incomingTx.smsId != null &&
+        !SmsParserEngine.isSyntheticSmsId(incomingTx.smsId);
+
+    if (incomingTx.smsId != null &&
+        incomingTx.smsId!.isNotEmpty &&
+        (match.smsId == null ||
+            match.smsId!.isEmpty ||
+            (SmsParserEngine.isSyntheticSmsId(match.smsId) &&
+                incomingHasRealId))) {
+      final conflict = await db.query(
+        AppDbConstants.tableTransactions,
+        columns: [AppDbConstants.colId],
+        where:
+            '${AppDbConstants.colSmsId} = ? AND ${AppDbConstants.colId} != ?',
+        whereArgs: [incomingTx.smsId, match.id],
+        limit: 1,
+      );
+      if (conflict.isEmpty) {
+        updates[AppDbConstants.colSmsId] = incomingTx.smsId;
+      }
     }
-    if (type == AppConstants.typeIncome || type == AppConstants.typeRefund) {
-      return const [AppConstants.typeIncome, AppConstants.typeRefund];
+
+    if (incomingTx.smsHash != null &&
+        incomingTx.smsHash!.isNotEmpty &&
+        (match.smsHash == null || match.smsHash!.isEmpty)) {
+      final conflict = await db.query(
+        AppDbConstants.tableTransactions,
+        columns: [AppDbConstants.colId],
+        where:
+            '${AppDbConstants.colSmsHash} = ? AND ${AppDbConstants.colId} != ?',
+        whereArgs: [incomingTx.smsHash, match.id],
+        limit: 1,
+      );
+      if (conflict.isEmpty) {
+        updates[AppDbConstants.colSmsHash] = incomingTx.smsHash;
+      }
     }
-    return [type];
+
+    if (incomingTx.originalSms != null &&
+        incomingTx.originalSms!.isNotEmpty &&
+        (match.originalSms == null || match.originalSms!.isEmpty)) {
+      updates[AppDbConstants.colOriginalSms] = incomingTx.originalSms;
+    }
+
+    if (incomingTx.smsSender != null &&
+        incomingTx.smsSender!.isNotEmpty &&
+        (match.smsSender == null || match.smsSender!.isEmpty)) {
+      updates[AppDbConstants.colSmsSender] = incomingTx.smsSender;
+    }
+
+    if (incomingTx.referenceNumber != null &&
+        incomingTx.referenceNumber!.isNotEmpty &&
+        (match.referenceNumber == null || match.referenceNumber!.isEmpty)) {
+      updates[AppDbConstants.colReferenceNumber] = incomingTx.referenceNumber;
+    }
+
+    if (updates.isNotEmpty) {
+      await db.update(
+        AppDbConstants.tableTransactions,
+        updates,
+        where: '${AppDbConstants.colId} = ?',
+        whereArgs: [match.id],
+      );
+    }
   }
 
   Future<void> _insertSmsLogIfNew(
@@ -343,68 +716,137 @@ class SmsTrackingLocalService {
     }
   }
 
-  Future<({TransactionModel? savedTx, bool isDuplicate})> _persistOutcomeInExecutor(
+  Future<({TransactionModel? savedTx, bool isDuplicate, bool isLinked})>
+  _persistOutcomeInExecutor(
     DatabaseExecutor db,
-    ParsedSmsOutcome outcome,
-  ) async {
+    ParsedSmsOutcome outcome, {
+    required RawSmsMessage rawSms,
+    required String smsHash,
+    required String bodyFingerprint,
+  }) async {
     final tx = outcome.transaction;
     if (tx == null) {
+      await _recordProcessedSms(
+        db,
+        smsId: rawSms.id,
+        smsHash: smsHash,
+        bodyFingerprint: bodyFingerprint,
+        receivedAt: rawSms.receivedAt,
+        status: outcome.log.status,
+      );
       await _insertSmsLogIfNew(db, outcome.log);
-      return (savedTx: null, isDuplicate: false);
+      return (savedTx: null, isDuplicate: false, isLinked: false);
     }
 
-    final dup = await _isDuplicateTransaction(db, tx);
-    if (dup) {
+    final match = await _matchExistingTransaction(db, tx);
+    if (match != null) {
+      // Link missing/synthetic SMS metadata onto the existing row without
+      // overriding its curated category, merchant, amount, date, or notes.
+      await _backfillSmsMetadata(db, match: match, incomingTx: tx);
+      final logStatus = match.isLink
+          ? AppConstants.smsStatusLinked
+          : AppConstants.smsStatusDuplicate;
+      await _recordProcessedSms(
+        db,
+        smsId: rawSms.id,
+        smsHash: smsHash,
+        bodyFingerprint: bodyFingerprint,
+        receivedAt: rawSms.receivedAt,
+        status: logStatus,
+        transactionId: match.id,
+      );
       await _insertSmsLogIfNew(
         db,
         SmsLogModel(
           senderId: outcome.log.senderId,
           body: outcome.log.body,
           receivedAt: outcome.log.receivedAt,
-          status: AppConstants.smsStatusDuplicate,
+          status: logStatus,
           parsedAmount: outcome.log.parsedAmount,
           parsedMerchant: outcome.log.parsedMerchant,
-          failureReason: 'Already recorded transaction',
+          failureReason: match.isLink
+              ? 'Linked to existing imported transaction'
+              : 'Already recorded transaction',
           createdAt: DateTime.now(),
         ),
       );
-      return (savedTx: null, isDuplicate: true);
+      return (savedTx: null, isDuplicate: true, isLinked: match.isLink);
     }
 
-    final insertedId = await db.insert(
+    final txMap = tx.toMap();
+    final savedId = txMap[AppDbConstants.colId] as String;
+    final insertedRowId = await db.insert(
       AppDbConstants.tableTransactions,
-      tx.toMap(),
+      txMap,
       conflictAlgorithm: ConflictAlgorithm.ignore,
     );
-    if (insertedId <= 0) {
-      return (savedTx: null, isDuplicate: true);
+    if (insertedRowId <= 0) {
+      await _recordProcessedSms(
+        db,
+        smsId: rawSms.id,
+        smsHash: smsHash,
+        bodyFingerprint: bodyFingerprint,
+        receivedAt: rawSms.receivedAt,
+        status: AppConstants.smsStatusDuplicate,
+      );
+      return (savedTx: null, isDuplicate: true, isLinked: false);
     }
 
-    final savedTx = tx;
+    final savedTx = tx.copyWith(id: savedId);
     await _upsertAccountBalance(
       db: db,
       tx: savedTx,
       balance: outcome.availableBalance,
     );
-    await db.insert(AppDbConstants.tableSmsLogs, outcome.log.toMap());
-    return (savedTx: savedTx, isDuplicate: false);
+    await _recordProcessedSms(
+      db,
+      smsId: rawSms.id,
+      smsHash: smsHash,
+      bodyFingerprint: bodyFingerprint,
+      receivedAt: rawSms.receivedAt,
+      status: AppConstants.smsStatusParsed,
+      transactionId: savedId,
+    );
+    await _insertSmsLogIfNew(db, outcome.log);
+    return (savedTx: savedTx, isDuplicate: false, isLinked: false);
   }
 
-  Future<({TransactionModel? savedTx, bool isDuplicate})> _persistOutcome(
+  Future<({TransactionModel? savedTx, bool isDuplicate, bool isLinked})>
+  _persistOutcome(
     Database db,
-    ParsedSmsOutcome outcome,
-  ) async {
-    if (outcome.transaction == null) {
-      return _persistOutcomeInExecutor(db, outcome);
-    }
-    return db.transaction((txn) => _persistOutcomeInExecutor(txn, outcome));
+    ParsedSmsOutcome outcome, {
+    required RawSmsMessage rawSms,
+    required String smsHash,
+    required String bodyFingerprint,
+  }) async {
+    return db.transaction(
+      (txn) => _persistOutcomeInExecutor(
+        txn,
+        outcome,
+        rawSms: rawSms,
+        smsHash: smsHash,
+        bodyFingerprint: bodyFingerprint,
+      ),
+    );
   }
 
-  /// Scans device SMS inbox, parses financial messages locally,
-  /// deduplicates reliably, updates account balances, and saves to SQLite.
+  Future<void> _advanceWatermark(DateTime dt) async {
+    final prevWatermark = AppSp.smsWatermarkTime;
+    if (prevWatermark == null || dt.isAfter(prevWatermark)) {
+      await AppSp.setSmsWatermarkTime(dt);
+    }
+    final prevScan = AppSp.lastScanTime;
+    if (prevScan == null || dt.isAfter(prevScan)) {
+      await AppSp.setLastScanTime(dt);
+    }
+  }
+
+  /// Scans device SMS inbox, skips already-read messages in O(1) via
+  /// `processed_sms`, links imported/live records without overriding user edits,
+  /// updates account balances for genuinely new transactions, and saves to SQLite.
   ///
   /// When [scanAll] is `true`, paginates through the entire SMS inbox without
-  /// any message-count or date cap.
+  /// any message-count or date cap while still respecting `processed_sms`.
   Future<SmsScanResult> scanSmsInbox({
     bool useFallbackIfEmpty = false,
     bool incremental = false,
@@ -415,12 +857,17 @@ class SmsTrackingLocalService {
     return _withSyncLock(() async {
       try {
         final db = await AppDatabase().database;
+        SmsPermissionStatus permStatus = SmsPermissionStatus.unavailable;
+        try {
+          permStatus = await _smsChannel.checkPermission();
+        } catch (_) {
+          permStatus = SmsPermissionStatus.unavailable;
+        }
+        final watermarkBase = AppSp.smsWatermarkTime ?? AppSp.lastScanTime;
         final rawSinceMs = scanAll
             ? null
             : (since?.millisecondsSinceEpoch ??
-                  (incremental
-                      ? AppSp.lastScanTime?.millisecondsSinceEpoch
-                      : null));
+                  (incremental ? watermarkBase?.millisecondsSinceEpoch : null));
         final sinceMs = (rawSinceMs != null && incremental && since == null)
             ? (rawSinceMs - const Duration(minutes: 2).inMilliseconds)
                   .clamp(0, rawSinceMs)
@@ -431,12 +878,19 @@ class SmsTrackingLocalService {
         final senderRows = await db.query(AppDbConstants.tableBankSenders);
         final senders = senderRows.map(BankSenderModel.fromMap).toList();
         final merchantRules = await _loadMerchantRules(db);
+        final processedSets = await _loadProcessedSets(db);
+        final processedIds = processedSets.smsIds;
+        final processedHashes = processedSets.smsHashes;
 
         int detected = 0;
         int ignored = 0;
         int unrecognized = 0;
         int duplicate = 0;
+        int skippedAlreadyRead = 0;
+        int linked = 0;
         int analyzedCount = 0;
+        bool hadRealMessages = false;
+        DateTime? latestMsgDate;
         final addedTransactions = <TransactionModel>[];
 
         final detectTransfers = AppSp.detectTransfers;
@@ -447,8 +901,44 @@ class SmsTrackingLocalService {
           int overallTotal,
         ) async {
           if (batch.isEmpty) return;
+          // Process chronologically oldest-first so multi-message matching
+          // pairs each SMS with the closest unlinked imported row deterministically.
+          final sortedBatch = List<RawSmsMessage>.from(batch)
+            ..sort((a, b) => a.receivedAt.compareTo(b.receivedAt));
+
           await db.transaction((txn) async {
-            for (final msg in batch) {
+            for (final msg in sortedBatch) {
+              if (latestMsgDate == null ||
+                  msg.receivedAt.isAfter(latestMsgDate!)) {
+                latestMsgDate = msg.receivedAt;
+              }
+              final smsId = SmsParserEngine.persistableSmsId(msg.id);
+              final smsHash = SmsParserEngine.computeSmsHash(
+                msg.sender,
+                msg.body,
+                msg.receivedAt,
+              );
+
+              if ((smsId != null && processedIds.contains(smsId)) ||
+                  processedHashes.contains(smsHash)) {
+                skippedAlreadyRead++;
+                analyzedCount++;
+                if (analyzedCount == overallTotal ||
+                    skippedAlreadyRead % 50 == 0) {
+                  onProgress?.call(
+                    analyzedCount,
+                    overallTotal > analyzedCount ? overallTotal : analyzedCount,
+                    detected,
+                  );
+                }
+                continue;
+              }
+
+              final bodyFingerprint = SmsParserEngine.computeBodyFingerprint(
+                msg.sender,
+                msg.body,
+              );
+
               final outcome = SmsParserEngine.parse(
                 sms: msg,
                 enabledSenders: senders,
@@ -458,12 +948,22 @@ class SmsTrackingLocalService {
                 detectRefunds: detectRefunds,
               );
 
-              final persisted = await _persistOutcomeInExecutor(txn, outcome);
+              final persisted = await _persistOutcomeInExecutor(
+                txn,
+                outcome,
+                rawSms: msg,
+                smsHash: smsHash,
+                bodyFingerprint: bodyFingerprint,
+              );
+              if (smsId != null) processedIds.add(smsId);
+              processedHashes.add(smsHash);
+
               if (persisted.savedTx != null) {
                 detected++;
                 addedTransactions.add(persisted.savedTx!);
               } else if (persisted.isDuplicate) {
                 duplicate++;
+                if (persisted.isLinked) linked++;
               } else if (outcome.log.status == AppConstants.smsStatusIgnored) {
                 ignored++;
               } else {
@@ -495,6 +995,7 @@ class SmsTrackingLocalService {
               }
               break;
             }
+            hadRealMessages = hadRealMessages || page.messages.isNotEmpty;
             await processMessagesBatch(page.messages, page.totalCount);
             if (!page.hasMore || page.nextOffset <= offset) break;
             offset = page.nextOffset;
@@ -508,6 +1009,7 @@ class SmsTrackingLocalService {
             limit: 5000,
             sinceMs: sinceMs,
           );
+          hadRealMessages = rawMessages.isNotEmpty;
           final messages = rawMessages.isNotEmpty
               ? rawMessages
               : (useFallbackIfEmpty
@@ -516,7 +1018,23 @@ class SmsTrackingLocalService {
           await processMessagesBatch(messages, messages.length);
         }
 
-        await AppSp.setLastScanTime(DateTime.now());
+        // Only advance scan timestamps when we actually had permission or read SMS,
+        // so empty permission-denied scans never skip unread history.
+        if (hadRealMessages || permStatus == SmsPermissionStatus.granted) {
+          if (latestMsgDate != null) {
+            final prevWatermark = AppSp.smsWatermarkTime;
+            if (prevWatermark == null ||
+                latestMsgDate!.isAfter(prevWatermark)) {
+              await AppSp.setSmsWatermarkTime(latestMsgDate!);
+            }
+          } else if (AppSp.smsWatermarkTime == null &&
+              AppSp.lastScanTime != null) {
+            // Preserve the prior baseline on empty incremental scans so delayed
+            // messages dated before DateTime.now() are not skipped next time.
+            await AppSp.setSmsWatermarkTime(AppSp.lastScanTime!);
+          }
+          await AppSp.setLastScanTime(DateTime.now());
+        }
 
         return SmsScanResult(
           analyzedCount: analyzedCount,
@@ -524,6 +1042,8 @@ class SmsTrackingLocalService {
           ignoredCount: ignored,
           unrecognizedCount: unrecognized,
           duplicateCount: duplicate,
+          skippedAlreadyReadCount: skippedAlreadyRead,
+          linkedCount: linked,
           newlyAddedTransactions: addedTransactions,
         );
       } catch (e) {
@@ -537,11 +1057,26 @@ class SmsTrackingLocalService {
     return _withSyncLock(() async {
       try {
         final db = await AppDatabase().database;
+        final smsId = SmsParserEngine.persistableSmsId(msg.id);
+        final smsHash = SmsParserEngine.computeSmsHash(
+          msg.sender,
+          msg.body,
+          msg.receivedAt,
+        );
+        if (await _isAlreadyProcessed(db, smsId: smsId, smsHash: smsHash)) {
+          return null;
+        }
+
         final catRows = await db.query(AppDbConstants.tableCategories);
         final categories = catRows.map(CategoryModel.fromMap).toList();
         final senderRows = await db.query(AppDbConstants.tableBankSenders);
         final senders = senderRows.map(BankSenderModel.fromMap).toList();
         final merchantRules = await _loadMerchantRules(db);
+
+        final bodyFingerprint = SmsParserEngine.computeBodyFingerprint(
+          msg.sender,
+          msg.body,
+        );
 
         final outcome = SmsParserEngine.parse(
           sms: msg,
@@ -552,9 +1087,15 @@ class SmsTrackingLocalService {
           detectRefunds: AppSp.detectRefunds,
         );
 
-        final persisted = await _persistOutcome(db, outcome);
+        final persisted = await _persistOutcome(
+          db,
+          outcome,
+          rawSms: msg,
+          smsHash: smsHash,
+          bodyFingerprint: bodyFingerprint,
+        );
         if (persisted.savedTx != null) {
-          await AppSp.setLastScanTime(DateTime.now());
+          await _advanceWatermark(msg.receivedAt);
           if (!msg.notificationShown) {
             final savedTx = persisted.savedTx!;
             final isIncome =
@@ -604,13 +1145,14 @@ class SmsTrackingLocalService {
         final senders = senderRows.map(BankSenderModel.fromMap).toList();
         final merchantRules = await _loadMerchantRules(db);
 
+        final rawSms = RawSmsMessage(
+          id: 'custom_${DateTime.now().millisecondsSinceEpoch}',
+          sender: sender.trim().isEmpty ? 'AD-HDFCBK' : sender.trim(),
+          body: body.trim(),
+          receivedAt: DateTime.now(),
+        );
         final outcome = SmsParserEngine.parse(
-          sms: RawSmsMessage(
-            id: 'custom_${DateTime.now().millisecondsSinceEpoch}',
-            sender: sender.trim().isEmpty ? 'AD-HDFCBK' : sender.trim(),
-            body: body.trim(),
-            receivedAt: DateTime.now(),
-          ),
+          sms: rawSms,
           enabledSenders: senders,
           categories: categories,
           merchantRules: merchantRules,
@@ -619,7 +1161,22 @@ class SmsTrackingLocalService {
         );
 
         if (saveIfValid && outcome.transaction != null) {
-          await _persistOutcome(db, outcome);
+          final smsHash = SmsParserEngine.computeSmsHash(
+            rawSms.sender,
+            rawSms.body,
+            rawSms.receivedAt,
+          );
+          final bodyFingerprint = SmsParserEngine.computeBodyFingerprint(
+            rawSms.sender,
+            rawSms.body,
+          );
+          await _persistOutcome(
+            db,
+            outcome,
+            rawSms: rawSms,
+            smsHash: smsHash,
+            bodyFingerprint: bodyFingerprint,
+          );
         }
         return outcome;
       } catch (e) {
@@ -627,4 +1184,24 @@ class SmsTrackingLocalService {
       }
     });
   }
+}
+
+class _TxMatch {
+  final String id;
+  final String? smsId;
+  final String? smsHash;
+  final String? originalSms;
+  final String? smsSender;
+  final String? referenceNumber;
+  final bool isLink;
+
+  const _TxMatch({
+    required this.id,
+    this.smsId,
+    this.smsHash,
+    this.originalSms,
+    this.smsSender,
+    this.referenceNumber,
+    required this.isLink,
+  });
 }

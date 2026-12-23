@@ -37,6 +37,7 @@ class AppConstants {
   static const String smsStatusIgnored = 'ignored';
   static const String smsStatusUnrecognized = 'unrecognized';
   static const String smsStatusDuplicate = 'duplicate';
+  static const String smsStatusLinked = 'linked';
 
   // Payment Methods
   static const List<String> paymentMethods = [

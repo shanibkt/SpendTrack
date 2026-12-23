@@ -3,13 +3,14 @@ class AppDbConstants {
   AppDbConstants._();
 
   static const String dbName = 'paisa_flow_offline.db';
-  static const int dbVersion = 3;
+  static const int dbVersion = 4;
 
   // Tables
   static const String tableTransactions = 'transactions';
   static const String tableCategories = 'categories';
   static const String tableBudgets = 'budgets';
   static const String tableSmsLogs = 'sms_logs';
+  static const String tableProcessedSms = 'processed_sms';
   static const String tableBankSenders = 'bank_senders';
   static const String tableAccounts = 'accounts';
   static const String tableMerchantRules = 'merchant_rules';
@@ -27,6 +28,7 @@ class AppDbConstants {
   static const String colMerchant = 'merchant';
   static const String colDescription = 'description';
   static const String colTransactionDate = 'transaction_date';
+  static const String colTxDateMs = 'tx_date_ms';
   static const String colAccountMask = 'account_mask';
   static const String colBankName = 'bank_name';
   static const String colPaymentMethod = 'payment_method';
@@ -34,6 +36,7 @@ class AppDbConstants {
   static const String colDetectionSource = 'detection_source';
   static const String colOriginalSms = 'original_sms';
   static const String colSmsSender = 'sms_sender';
+  static const String colSmsId = 'sms_id';
   static const String colSmsHash = 'sms_hash';
   static const String colNotes = 'notes';
 
@@ -57,6 +60,11 @@ class AppDbConstants {
   static const String colParsedAmount = 'parsed_amount';
   static const String colParsedMerchant = 'parsed_merchant';
   static const String colFailureReason = 'failure_reason';
+
+  // Processed SMS Registry Columns
+  static const String colBodyFingerprint = 'body_fingerprint';
+  static const String colReceivedAtMs = 'received_at_ms';
+  static const String colTransactionId = 'transaction_id';
 
   // Bank Senders Columns
   static const String colSenderCode = 'sender_code';

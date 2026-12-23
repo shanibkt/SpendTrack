@@ -506,16 +506,26 @@ void main() {
     expect(shoppingTx.accountMask, 'XX931');
     expect(shoppingTx.bankName, 'Canara Bank');
 
-    // Verify exportTransactionsCsv format and round-trip compatibility
+    // Verify exportTransactionsCsv format, merge dedupe, and replace round-trip
     final exportedCsv = await backupService.buildTransactionsCsvContent();
     expect(
       exportedCsv,
       contains('Month,Date,Time,Type,Amount,Category,Merchant,Account,Bank,Notes'),
     );
+    expect(exportedCsv, contains('Reference,Payment Method,Source,SmsId,SmsHash,TimestampMs'));
     expect(exportedCsv, contains('120.50'));
     expect(exportedCsv, contains('"assignment, record thah"'));
 
-    final roundTripCount = await backupService.restoreBackupFromCsv(exportedCsv);
+    final mergeResult = await backupService.restoreBackupFromCsvWithResult(
+      exportedCsv,
+    );
+    expect(mergeResult.importedCount, 0);
+    expect(mergeResult.skippedCount, 7);
+
+    final roundTripCount = await backupService.restoreBackupFromCsv(
+      exportedCsv,
+      mode: ImportMode.replace,
+    );
     expect(roundTripCount, 7);
 
     // Verify full real export file if present in workspace
@@ -523,6 +533,7 @@ void main() {
     if (await fullCsvFile.exists()) {
       final fullCount = await backupService.restoreBackupFromFile(
         fullCsvFile.path,
+        mode: ImportMode.replace,
       );
       expect(fullCount, 974);
 
@@ -700,6 +711,427 @@ void main() {
       'Other',
     );
   });
+
+  test('re-scanning skips already-read SMS in O(1) including OTPs and deleted scanned transactions', () async {
+    final now = DateTime(2026, 12, 23, 12, 0);
+    final fakeChannel = _FakePagedSmsChannel([
+      RawSmsMessage(
+        id: '101',
+        sender: 'AD-HDFCBK',
+        body: 'INR 420.00 debited from HDFC Bank A/c XX4821 via UPI to Swiggy. Ref 55110022.',
+        receivedAt: now,
+      ),
+      RawSmsMessage(
+        id: '102',
+        sender: 'VM-ICICIB',
+        body: 'Rs 900.00 debited from ICICI A/c XX9034 to Amazon. Ref 55110033.',
+        receivedAt: now.subtract(const Duration(minutes: 10)),
+      ),
+      RawSmsMessage(
+        id: '103',
+        sender: 'AD-HDFCBK',
+        body: '123456 is your OTP. Do not share.',
+        receivedAt: now.subtract(const Duration(minutes: 20)),
+      ),
+    ]);
+
+    final smsService = SmsTrackingLocalService(smsChannel: fakeChannel);
+    final first = await smsService.scanSmsInbox(scanAll: true);
+    expect(first.detectedCount, 2);
+    expect(first.ignoredCount, 1);
+    expect(first.skippedAlreadyReadCount, 0);
+
+    // Delete one scanned transaction; it must remain marked as read in processed_sms.
+    await TransactionLocalService().deleteTransaction(
+      first.newlyAddedTransactions.first.id!,
+    );
+
+    final second = await smsService.scanSmsInbox(scanAll: true);
+    expect(second.detectedCount, 0);
+    expect(second.duplicateCount, 0);
+    expect(second.ignoredCount, 0);
+    expect(second.skippedAlreadyReadCount, 3);
+
+    final remaining = await TransactionLocalService().fetchTransactions(
+      filter: const TransactionFilter(datePreset: 'all'),
+    );
+    expect(remaining.transactions.length, 1);
+  });
+
+  test('live broadcast SMS reconciles with delayed inbox SMS without duplicating and upgrades sms_id', () async {
+    final baseTime = DateTime(2026, 12, 23, 14, 0, 0);
+    final smsService = SmsTrackingLocalService(
+      smsChannel: _FakePagedSmsChannel([
+        RawSmsMessage(
+          id: '2048',
+          sender: 'AD-CANBNK-S',
+          body: 'INR 350.00 debited from Canara Bank A/c XX931 to Metro.\nAvl Bal INR 4,200.00',
+          // Simulate 3-minute SMSC-vs-inbox timestamp skew & newline normalization
+          receivedAt: baseTime.add(const Duration(minutes: 3)),
+        ),
+      ]),
+    );
+
+    final liveSaved = await smsService.processIncomingSms(
+      RawSmsMessage(
+        id: 'live_99999_123',
+        sender: 'AD-CANBNK',
+        body: 'INR 350.00 debited from Canara Bank A/c XX931 to Metro. Avl Bal INR 4,200.00',
+        receivedAt: baseTime,
+      ),
+    );
+    expect(liveSaved, isNotNull);
+
+    final scan1 = await smsService.scanSmsInbox(scanAll: true);
+    expect(scan1.detectedCount, 0);
+    expect(scan1.duplicateCount, 1);
+    expect(scan1.linkedCount, 1);
+
+    final txList = await TransactionLocalService().fetchTransactions(
+      filter: const TransactionFilter(datePreset: 'all'),
+    );
+    expect(txList.transactions.length, 1);
+    expect(txList.transactions.single.smsId, '2048');
+
+    // Next scan skips real inbox sms_id in O(1)
+    final scan2 = await smsService.scanSmsInbox(scanAll: true);
+    expect(scan2.detectedCount, 0);
+    expect(scan2.skippedAlreadyReadCount, 1);
+
+    // Overview must NOT double-count linked reconciliation logs as a 2nd transaction
+    final overview = await smsService.fetchOverview();
+    expect(overview.validTransactions, 1);
+  });
+
+  test('imported CSV with bank aliases, midnight date, and 8m skew links without overriding or duplicating', () async {
+    const csvSample =
+        'Month,Date,Time,Type,Amount,Category,Merchant,Account,Bank,Notes\n'
+        'December 2026,21 Dec 2026,20:03,Debit,30.00,Tea & Snack,,,SBI,"morning chai"\n'
+        'December 2026,21 Dec 2026,,Debit,1200.00,Fuel,Petrol,,BOB,"full tank"\n';
+
+    final imported = await BackupLocalService().restoreBackupFromCsv(
+      csvSample,
+      mode: ImportMode.replace,
+    );
+    expect(imported, 2);
+
+    final fakeChannel = _FakePagedSmsChannel([
+      RawSmsMessage(
+        id: '501',
+        sender: 'VM-SBIUPI',
+        body: 'Rs 30.00 debited from State Bank of India A/c XX1234 via UPI to chai@ybl. Ref 77889911.',
+        receivedAt: DateTime(2026, 12, 21, 20, 11, 20), // 8m20s later
+      ),
+      RawSmsMessage(
+        id: '502',
+        sender: 'AD-BOBSMS',
+        body: 'INR 1,200.00 debited from Bank of Baroda A/c XX5678 at Shell Fuel. Ref 77889922.',
+        receivedAt: DateTime(2026, 12, 21, 14, 22, 0), // same day as midnight CSV row
+      ),
+    ]);
+
+    final service = SmsTrackingLocalService(smsChannel: fakeChannel);
+    final scan1 = await service.scanSmsInbox(scanAll: true);
+    expect(scan1.detectedCount, 0);
+    expect(scan1.duplicateCount, 2);
+    expect(scan1.linkedCount, 2);
+
+    final txList = await TransactionLocalService().fetchTransactions(
+      filter: const TransactionFilter(datePreset: 'all'),
+    );
+    expect(txList.transactions.length, 2);
+    final chai = txList.transactions.firstWhere((t) => t.amount == 30.0);
+    expect(chai.categoryName, 'Tea & Snack');
+    expect(chai.notes, 'morning chai');
+    expect(chai.smsId, '501');
+    expect(chai.referenceNumber, '77889911');
+
+    final fuel = txList.transactions.firstWhere((t) => t.amount == 1200.0);
+    expect(fuel.categoryName, 'Fuel');
+    expect(fuel.notes, 'full tank');
+    expect(fuel.smsId, '502');
+    expect(fuel.referenceNumber, '77889922');
+
+    // Subsequent scan skips both in O(1)
+    final scan2 = await service.scanSmsInbox(scanAll: true);
+    expect(scan2.detectedCount, 0);
+    expect(scan2.skippedAlreadyReadCount, 2);
+  });
+
+  test('replace CSV import preserves processed_sms history and JSON backup preserves read state', () async {
+    final now = DateTime(2026, 12, 22, 10, 0);
+    final fakeChannel = _FakePagedSmsChannel([
+      RawSmsMessage(
+        id: '701',
+        sender: 'AD-HDFCBK',
+        body: 'INR 500.00 debited from HDFC Bank A/c XX4821 via UPI to Swiggy. Ref 88112233.',
+        receivedAt: now,
+      ),
+      RawSmsMessage(
+        id: '702',
+        sender: 'AD-HDFCBK',
+        body: '998877 is your OTP for login. Do not share.',
+        receivedAt: now.subtract(const Duration(minutes: 5)),
+      ),
+    ]);
+
+    final smsService = SmsTrackingLocalService(smsChannel: fakeChannel);
+    final first = await smsService.scanSmsInbox(scanAll: true);
+    expect(first.detectedCount, 1);
+    expect(first.ignoredCount, 1);
+
+    final backupService = BackupLocalService();
+    final exportedCsv = await backupService.buildTransactionsCsvContent();
+
+    // Replace transactions from CSV; OTP and parsed SMS history must remain intact.
+    final replaced = await backupService.restoreBackupFromCsv(
+      exportedCsv,
+      mode: ImportMode.replace,
+    );
+    expect(replaced, 1);
+
+    final afterCsvScan = await smsService.scanSmsInbox(scanAll: true);
+    expect(afterCsvScan.detectedCount, 0);
+    expect(afterCsvScan.skippedAlreadyReadCount, 2);
+
+    // Verify manual Cash tx is NOT swallowed by bank SMS and two distinct SMS remain distinct.
+    await TransactionLocalService().insertTransaction(
+      TransactionModel(
+        amount: 30,
+        type: AppConstants.typeExpense,
+        categoryName: 'Tea & Snack',
+        merchant: 'Street Tea',
+        paymentMethod: 'Cash',
+        detectionSource: AppConstants.sourceManual,
+        transactionDate: DateTime(2026, 12, 23, 20, 3),
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    final distinctChannel = _FakePagedSmsChannel([
+      RawSmsMessage(
+        id: '801',
+        sender: 'AD-HDFCBK',
+        body: 'INR 30.00 debited from HDFC Bank A/c XX4821 via UPI to Shop A. Ref 11112222.',
+        receivedAt: DateTime(2026, 12, 23, 20, 3, 10),
+      ),
+      RawSmsMessage(
+        id: '802',
+        sender: 'AD-HDFCBK',
+        body: 'INR 30.00 debited from HDFC Bank A/c XX4821 via UPI to Shop B. Ref 33334444.',
+        receivedAt: DateTime(2026, 12, 23, 20, 5, 10),
+      ),
+    ]);
+    final distinctScan = await SmsTrackingLocalService(
+      smsChannel: distinctChannel,
+    ).scanSmsInbox(scanAll: true);
+    expect(distinctScan.detectedCount, 2);
+
+    final allThirty = (await TransactionLocalService().fetchTransactions(
+      filter: const TransactionFilter(datePreset: 'all'),
+    )).transactions.where((t) => t.amount == 30.0).toList();
+    expect(allThirty.length, 3);
+
+    // JSON backup export -> replace restore must preserve processed_sms & sms_logs
+    final db = await AppDatabase().database;
+    final jsonBackup = jsonEncode({
+      'app': 'SpendTrack',
+      'schemaVersion': AppDbConstants.dbVersion,
+      'exportedAt': now.toIso8601String(),
+      'categories': await db.query(AppDbConstants.tableCategories),
+      'transactions': await db.query(AppDbConstants.tableTransactions),
+      'budgets': await db.query(AppDbConstants.tableBudgets),
+      'bank_senders': await db.query(AppDbConstants.tableBankSenders),
+      'accounts': await db.query(AppDbConstants.tableAccounts),
+      'merchant_rules': await db.query(AppDbConstants.tableMerchantRules),
+      'sms_logs': await db.query(AppDbConstants.tableSmsLogs),
+      'processed_sms': await db.query(AppDbConstants.tableProcessedSms),
+    });
+
+    final jsonMerge = await backupService.restoreBackupFromJsonWithResult(
+      jsonBackup,
+    );
+    expect(jsonMerge.importedCount, 0);
+    expect(jsonMerge.skippedCount, 4);
+
+    final jsonReplace = await backupService.restoreBackupFromJsonWithResult(
+      jsonBackup,
+      mode: ImportMode.replace,
+    );
+    expect(jsonReplace.importedCount, 4);
+
+    final afterJsonScan = await smsService.scanSmsInbox(scanAll: true);
+    expect(afterJsonScan.detectedCount, 0);
+    expect(afterJsonScan.skippedAlreadyReadCount, 2);
+  });
+
+  test('detectTransfers toggle change does not duplicate transaction with same reference number', () async {
+    final now = DateTime(2026, 12, 23, 15, 0);
+    final sms = RawSmsMessage(
+      id: 'trf_ref_1',
+      sender: 'AD-HDFCBK',
+      body: 'INR 2,000.00 debited from A/c XX4821 towards Credit Card bill payment. Ref 44556677.',
+      receivedAt: now,
+    );
+    final smsService = SmsTrackingLocalService();
+    await AppSp.setDetectTransfers(true);
+    final first = await smsService.processIncomingSms(sms);
+    expect(first?.type, AppConstants.typeTransfer);
+
+    // Toggle off and re-deliver with a different ID and timestamp
+    await AppSp.setDetectTransfers(false);
+    final second = await smsService.processIncomingSms(
+      RawSmsMessage(
+        id: 'trf_ref_2',
+        sender: 'AD-HDFCBK',
+        body: 'INR 2,000.00 debited from A/c XX4821 towards Credit Card bill payment. Ref 44556677.',
+        receivedAt: now.add(const Duration(minutes: 30)),
+      ),
+    );
+    expect(second, isNull);
+  });
+
+  test('v3 -> v4 database migration adds sms_id, backfills tx_date_ms, and seeds processed_sms', () async {
+    await AppDatabase().closeDatabase();
+    final tempDir = await Directory.systemTemp.createTemp('pf_v4_mig_test');
+    final dbFile = '${tempDir.path}/mig_v4.db';
+    final now = DateTime(2026, 12, 20, 10, 15, 0);
+
+    final v3 = await openDatabase(
+      dbFile,
+      version: 3,
+      onCreate: (db, _) async {
+        await db.execute('''
+          CREATE TABLE ${AppDbConstants.tableCategories} (
+            ${AppDbConstants.colId} TEXT PRIMARY KEY,
+            ${AppDbConstants.colName} TEXT NOT NULL UNIQUE,
+            ${AppDbConstants.colIconCode} TEXT NOT NULL,
+            ${AppDbConstants.colColorHex} TEXT NOT NULL,
+            ${AppDbConstants.colIsDefault} INTEGER NOT NULL DEFAULT 0,
+            ${AppDbConstants.colSortOrder} INTEGER NOT NULL DEFAULT 0,
+            ${AppDbConstants.colCreatedAt} TEXT NOT NULL
+          )
+        ''');
+        await db.execute('''
+          CREATE TABLE ${AppDbConstants.tableTransactions} (
+            ${AppDbConstants.colId} TEXT PRIMARY KEY,
+            ${AppDbConstants.colAmount} INTEGER NOT NULL,
+            ${AppDbConstants.colType} TEXT NOT NULL,
+            ${AppDbConstants.colCategoryId} TEXT,
+            ${AppDbConstants.colCategoryName} TEXT NOT NULL,
+            ${AppDbConstants.colMerchant} TEXT NOT NULL,
+            ${AppDbConstants.colDescription} TEXT,
+            ${AppDbConstants.colTransactionDate} TEXT NOT NULL,
+            ${AppDbConstants.colAccountMask} TEXT,
+            ${AppDbConstants.colBankName} TEXT,
+            ${AppDbConstants.colPaymentMethod} TEXT NOT NULL DEFAULT 'UPI',
+            ${AppDbConstants.colReferenceNumber} TEXT,
+            ${AppDbConstants.colDetectionSource} TEXT NOT NULL DEFAULT 'manual',
+            ${AppDbConstants.colOriginalSms} TEXT,
+            ${AppDbConstants.colSmsSender} TEXT,
+            ${AppDbConstants.colSmsHash} TEXT UNIQUE,
+            ${AppDbConstants.colNotes} TEXT,
+            ${AppDbConstants.colCreatedAt} TEXT NOT NULL,
+            ${AppDbConstants.colUpdatedAt} TEXT NOT NULL
+          )
+        ''');
+        await db.execute('''
+          CREATE TABLE ${AppDbConstants.tableSmsLogs} (
+            ${AppDbConstants.colId} TEXT PRIMARY KEY,
+            ${AppDbConstants.colSenderId} TEXT NOT NULL,
+            ${AppDbConstants.colBody} TEXT NOT NULL,
+            ${AppDbConstants.colReceivedAt} TEXT NOT NULL,
+            ${AppDbConstants.colStatus} TEXT NOT NULL,
+            ${AppDbConstants.colParsedAmount} INTEGER,
+            ${AppDbConstants.colParsedMerchant} TEXT,
+            ${AppDbConstants.colFailureReason} TEXT,
+            ${AppDbConstants.colCreatedAt} TEXT NOT NULL
+          )
+        ''');
+        await db.insert(AppDbConstants.tableTransactions, {
+          AppDbConstants.colId: 'tx-v3-1',
+          AppDbConstants.colAmount: 49900,
+          AppDbConstants.colType: AppConstants.typeExpense,
+          AppDbConstants.colCategoryName: 'Shopping',
+          AppDbConstants.colMerchant: 'Amazon',
+          AppDbConstants.colTransactionDate: now.toIso8601String(),
+          AppDbConstants.colDetectionSource: AppConstants.sourceSms,
+          AppDbConstants.colSmsSender: 'AD-HDFCBK',
+          AppDbConstants.colOriginalSms: 'INR 499.00 debited to Amazon',
+          AppDbConstants.colSmsHash: 'legacy_hash_1',
+          AppDbConstants.colCreatedAt: now.toIso8601String(),
+          AppDbConstants.colUpdatedAt: now.toIso8601String(),
+        });
+        await db.insert(AppDbConstants.tableSmsLogs, {
+          AppDbConstants.colId: 'log-v3-1',
+          AppDbConstants.colSenderId: 'AD-HDFCBK',
+          AppDbConstants.colBody: '112233 is your OTP. Do not share.',
+          AppDbConstants.colReceivedAt: now.toIso8601String(),
+          AppDbConstants.colStatus: AppConstants.smsStatusIgnored,
+          AppDbConstants.colCreatedAt: now.toIso8601String(),
+        });
+      },
+    );
+    await v3.close();
+
+    AppDatabase().configureTestPath(dbFile);
+    final upgraded = await AppDatabase().database;
+    final txRows = await upgraded.query(AppDbConstants.tableTransactions);
+    expect(txRows.length, 1);
+    expect(
+      txRows.first[AppDbConstants.colTxDateMs],
+      now.millisecondsSinceEpoch,
+    );
+    final procRows = await upgraded.query(AppDbConstants.tableProcessedSms);
+    // Legacy tx hash + normalized v4 tx hash + OTP log hash
+    expect(procRows.length, 3);
+    final normHash = SmsParserEngine.computeSmsHash(
+      'AD-HDFCBK',
+      'INR 499.00 debited to Amazon',
+      now,
+    );
+    expect(
+      procRows.any((r) => r[AppDbConstants.colSmsHash] == normHash),
+      isTrue,
+    );
+
+    await AppDatabase().closeDatabase();
+    AppDatabase().configureTestPath(inMemoryDatabasePath);
+    await tempDir.delete(recursive: true);
+  });
+
+  test('midnight bank CSV row does not falsely merge with same-day manual Cash entry', () async {
+    final day = DateTime(2026, 12, 21, 14, 22);
+    await TransactionLocalService().insertTransaction(
+      TransactionModel(
+        amount: 200,
+        type: AppConstants.typeExpense,
+        categoryName: 'Food & Dining',
+        merchant: 'Lunch Cash',
+        paymentMethod: 'Cash',
+        detectionSource: AppConstants.sourceManual,
+        transactionDate: day,
+        createdAt: day,
+        updatedAt: day,
+      ),
+    );
+
+    const csvMidnightBank =
+        'Month,Date,Time,Type,Amount,Category,Merchant,Account,Bank,Notes\n'
+        'December 2026,21 Dec 2026,,Debit,200.00,Shopping,UPI Transfer,XX931,SBI,\n';
+
+    final merged = await BackupLocalService().restoreBackupFromCsvWithResult(
+      csvMidnightBank,
+      mode: ImportMode.merge,
+    );
+    expect(merged.importedCount, 1);
+    expect(merged.skippedCount, 0);
+
+    final all = await TransactionLocalService().fetchTransactions(
+      filter: const TransactionFilter(datePreset: 'all'),
+    );
+    expect(all.transactions.length, 2);
+  });
 }
 
 class _FakePagedSmsChannel extends AndroidSmsChannel {
@@ -707,6 +1139,13 @@ class _FakePagedSmsChannel extends AndroidSmsChannel {
   int pagesRequested = 0;
 
   _FakePagedSmsChannel(this.allMessages);
+
+  @override
+  Future<SmsPermissionStatus> checkPermission() async =>
+      SmsPermissionStatus.unavailable;
+
+  @override
+  Future<bool> checkNotificationPermission() async => true;
 
   @override
   Future<SmsInboxPage> readInboxPage({

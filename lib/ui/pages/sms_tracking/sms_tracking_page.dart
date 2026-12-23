@@ -62,9 +62,20 @@ class _SmsTrackingPageState extends State<SmsTrackingPage> {
               _load();
             } else if (state is SmsTrackingScanCompleted) {
               final r = state.result;
+              final parts = <String>['${r.detectedCount} new'];
+              if (r.linkedCount > 0) {
+                parts.add('${r.linkedCount} linked');
+              }
+              final otherDupes = r.duplicateCount - r.linkedCount;
+              if (otherDupes > 0) {
+                parts.add('$otherDupes duplicate');
+              }
+              if (r.skippedAlreadyReadCount > 0) {
+                parts.add('${r.skippedAlreadyReadCount} already read');
+              }
               CommonMethods.showAppSnackBar(
                 context,
-                'Scan complete: ${r.analyzedCount} analyzed, ${r.detectedCount} new added',
+                'Scan complete: ${parts.join(', ')}',
               );
               _load();
             } else if (state is SmsTrackingError) {

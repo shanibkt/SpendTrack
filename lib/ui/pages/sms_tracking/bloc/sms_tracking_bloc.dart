@@ -123,6 +123,7 @@ class SmsTrackingBloc extends Bloc<SmsTrackingEvent, SmsTrackingState> {
       try {
         final result = await _service.scanSmsInbox(
           useFallbackIfEmpty: false,
+          incremental: !event.scanAll,
           scanAll: event.scanAll,
           onProgress: (processed, total, detected) {
             if (!emit.isDone) {

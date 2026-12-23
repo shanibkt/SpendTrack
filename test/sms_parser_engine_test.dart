@@ -343,5 +343,118 @@ void main() {
       expect(genericTransfer.transaction!.type, AppConstants.typeExpense);
       expect(genericTransfer.transaction!.merchant, 'Amit Verma');
     });
+
+    test('normalizes sender IDs, bank aliases, account digits, and extended ref formats', () {
+      expect(SmsParserEngine.normalizeSender('AD-CANBNK-S'), 'CANBNK');
+      expect(SmsParserEngine.normalizeSender('VM-ICICIB'), 'ICICIB');
+      expect(
+        SmsParserEngine.banksAreCompatible('State Bank of India', 'SBI UPI'),
+        isTrue,
+      );
+      expect(
+        SmsParserEngine.banksAreCompatible('SBI', 'SBI Card'),
+        isTrue,
+      );
+      expect(
+        SmsParserEngine.banksAreCompatible('BOB', 'Bank of Baroda'),
+        isTrue,
+      );
+      expect(
+        SmsParserEngine.banksAreCompatible('Airtel Bank', 'Airtel Payments Bank'),
+        isTrue,
+      );
+      expect(
+        SmsParserEngine.banksAreCompatible('HDFC Bank', 'ICICI Bank'),
+        isFalse,
+      );
+      expect(
+        SmsParserEngine.accountsAreCompatible('CANARA ••931', 'XX931'),
+        isTrue,
+      );
+      expect(
+        SmsParserEngine.accountsAreCompatible('HDFC ••4821', 'XX9034'),
+        isFalse,
+      );
+
+      final upiSlash = SmsParserEngine.parse(
+        sms: RawSmsMessage(
+          id: 'ref1',
+          sender: 'AD-HDFCBK',
+          body: 'INR 250.00 debited from A/c XX4821 UPI/DR/635576315399/SWIGGY.',
+          receivedAt: now,
+        ),
+        enabledSenders: senders,
+        categories: categories,
+      );
+      expect(upiSlash.transaction?.referenceNumber, '635576315399');
+
+      final noFakeRef = SmsParserEngine.parse(
+        sms: RawSmsMessage(
+          id: 'ref2',
+          sender: 'AD-HDFCBK',
+          body: 'INR 300.00 debited from A/c XX4821 via UPI transaction to Amazon.',
+          receivedAt: now,
+        ),
+        enabledSenders: senders,
+        categories: categories,
+      );
+      expect(noFakeRef.transaction?.referenceNumber, isNull);
+
+      final dotRef = SmsParserEngine.parse(
+        sms: RawSmsMessage(
+          id: 'ref3',
+          sender: 'AD-HDFCBK',
+          body: 'INR 150.00 debited from A/c XX4821. Ref.No:4351890214.',
+          receivedAt: now,
+        ),
+        enabledSenders: senders,
+        categories: categories,
+      );
+      expect(dotRef.transaction?.referenceNumber, '4351890214');
+
+      final refDotSpace = SmsParserEngine.parse(
+        sms: RawSmsMessage(
+          id: 'ref4',
+          sender: 'AD-HDFCBK',
+          body: 'INR 150.00 debited from A/c XX4821. Ref. 4351890214.',
+          receivedAt: now,
+        ),
+        enabledSenders: senders,
+        categories: categories,
+      );
+      expect(refDotSpace.transaction?.referenceNumber, '4351890214');
+
+      final txnIdRef = SmsParserEngine.parse(
+        sms: RawSmsMessage(
+          id: 'ref5',
+          sender: 'AD-HDFCBK',
+          body: 'INR 150.00 debited from A/c XX4821. Transaction ID: TXN987654321.',
+          receivedAt: now,
+        ),
+        enabledSenders: senders,
+        categories: categories,
+      );
+      expect(txnIdRef.transaction?.referenceNumber, 'TXN987654321');
+    });
+
+    test('disabled bank sender is respected even when body looks financial', () {
+      final disabledSenders = senders
+          .map(
+            (s) => s.senderCode == 'HDFCBK' ? s.copyWith(isEnabled: false) : s,
+          )
+          .toList();
+      final outcome = SmsParserEngine.parse(
+        sms: RawSmsMessage(
+          id: 'dis1',
+          sender: 'AD-HDFCBK',
+          body: 'INR 500.00 debited from HDFC Bank A/c XX4821 via UPI to Swiggy. Ref 12345678.',
+          receivedAt: now,
+        ),
+        enabledSenders: disabledSenders,
+        categories: categories,
+      );
+      expect(outcome.transaction, isNull);
+      expect(outcome.log.status, AppConstants.smsStatusIgnored);
+    });
   });
 }

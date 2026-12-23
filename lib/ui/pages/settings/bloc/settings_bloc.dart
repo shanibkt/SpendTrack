@@ -93,12 +93,30 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
       }
     });
 
+    String formatImportMessage(BackupImportResult result, {String? suffix}) {
+      if (result.mode == ImportMode.replace) {
+        return 'Restored ${result.importedCount} transactions${suffix ?? ''}';
+      }
+      if (result.importedCount == 0 && result.skippedCount > 0) {
+        return 'All ${result.skippedCount} transactions already exist — nothing duplicated';
+      }
+      if (result.skippedCount > 0) {
+        return 'Merged ${result.importedCount} new (${result.skippedCount} duplicates skipped)';
+      }
+      return 'Merged ${result.importedCount} transactions${suffix ?? ''}';
+    }
+
     on<RestoreLocalBackup>((event, emit) async {
       try {
-        final count = await _backupService.restoreBackupFromFile(
+        final result = await _backupService.restoreBackupFromFileWithResult(
           event.filePath,
+          mode: event.mode,
         );
-        emit(SettingsActionSuccess('Restored $count transactions from backup'));
+        emit(
+          SettingsActionSuccess(
+            formatImportMessage(result, suffix: ' from backup'),
+          ),
+        );
       } on LocalException catch (e) {
         emit(SettingsError(e.message));
       } catch (_) {
@@ -108,10 +126,11 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
 
     on<RestoreBackupFromJson>((event, emit) async {
       try {
-        final count = await _backupService.restoreBackupFromContent(
+        final result = await _backupService.restoreBackupFromContentWithResult(
           event.jsonContent,
+          mode: event.mode,
         );
-        emit(SettingsActionSuccess('Imported $count transactions'));
+        emit(SettingsActionSuccess(formatImportMessage(result)));
       } on LocalException catch (e) {
         emit(SettingsError(e.message));
       } catch (_) {
@@ -121,10 +140,15 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
 
     on<RestoreBackupFromCsv>((event, emit) async {
       try {
-        final count = await _backupService.restoreBackupFromCsv(
+        final result = await _backupService.restoreBackupFromCsvWithResult(
           event.csvContent,
+          mode: event.mode,
         );
-        emit(SettingsActionSuccess('Restored $count transactions from CSV'));
+        emit(
+          SettingsActionSuccess(
+            formatImportMessage(result, suffix: ' from CSV'),
+          ),
+        );
       } on LocalException catch (e) {
         emit(SettingsError(e.message));
       } catch (_) {
@@ -144,9 +168,16 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
 
     on<PickAndRestoreBackup>((event, emit) async {
       try {
-        final count = await _backupService.pickAndRestoreBackup();
-        if (count > 0) {
-          emit(SettingsActionSuccess('Restored $count transactions from picked backup'));
+        final result = await _backupService.pickAndRestoreBackupWithResult(
+          mode: event.mode,
+        );
+        if (result != null &&
+            (result.importedCount > 0 || result.skippedCount > 0)) {
+          emit(
+            SettingsActionSuccess(
+              formatImportMessage(result, suffix: ' from picked backup'),
+            ),
+          );
         }
       } on LocalException catch (e) {
         emit(SettingsError(e.message));
@@ -162,6 +193,7 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
         );
         if (!event.reseedSampleData) {
           await AppSp.clearLastScanTime();
+          await AppSp.clearSmsWatermarkTime();
         }
         emit(
           SettingsActionSuccess(

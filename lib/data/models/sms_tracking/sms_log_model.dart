@@ -128,6 +128,8 @@ class SmsScanResult extends Equatable {
   final int ignoredCount;
   final int unrecognizedCount;
   final int duplicateCount;
+  final int skippedAlreadyReadCount;
+  final int linkedCount;
   final List<TransactionModel> newlyAddedTransactions;
 
   const SmsScanResult({
@@ -136,6 +138,8 @@ class SmsScanResult extends Equatable {
     required this.ignoredCount,
     required this.unrecognizedCount,
     required this.duplicateCount,
+    this.skippedAlreadyReadCount = 0,
+    this.linkedCount = 0,
     required this.newlyAddedTransactions,
   });
 
@@ -146,6 +150,8 @@ class SmsScanResult extends Equatable {
     ignoredCount,
     unrecognizedCount,
     duplicateCount,
+    skippedAlreadyReadCount,
+    linkedCount,
     newlyAddedTransactions,
   ];
 }

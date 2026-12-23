@@ -60,7 +60,7 @@ class SmsParserEngine {
   );
 
   static final RegExp _refRegex = RegExp(
-    r'(?:Ref(?:\s*No\.?)?|UTR|IMPS|UPI(?:\s*Ref)?|Txn\s*Id)[:\s#-]*([A-Z0-9]{6,20})',
+    r'(?:Ref\.?(?:\s*No\.?)?|UTR\.?(?:\s*No\.?)?|RRN\.?(?:\s*No\.?)?|IMPS(?:\s*Ref\.?(?:\s*No\.?)?)?|UPI(?:/(?:DR|CR)|\s*Ref\.?(?:\s*No\.?)?)?|(?:Txn|Transaction)\s*(?:Id|Ref\.?(?:\s*No\.?)?))[:\s#\-/]*((?=[A-Z0-9]*\d)[A-Z0-9]{6,24})',
     caseSensitive: false,
   );
 
@@ -177,14 +177,26 @@ class SmsParserEngine {
       }
     }
 
-    // 2. Match sender against enabled bank sender IDs (or allow generic bank body)
+    // 2. Match sender against configured bank sender IDs (respecting disabled senders)
     BankSenderModel? matchedSender;
     for (final bank in enabledSenders) {
-      if (bank.isEnabled &&
-          senderUpper.contains(bank.senderCode.toUpperCase())) {
+      if (senderUpper.contains(bank.senderCode.toUpperCase())) {
         matchedSender = bank;
         break;
       }
+    }
+
+    if (matchedSender != null && !matchedSender.isEnabled) {
+      return ParsedSmsOutcome(
+        log: SmsLogModel(
+          senderId: sms.sender,
+          body: sms.body,
+          receivedAt: sms.receivedAt,
+          status: AppConstants.smsStatusIgnored,
+          failureReason: 'Sender disabled in detection settings',
+          createdAt: now,
+        ),
+      );
     }
 
     final looksFinancial =
@@ -210,19 +222,6 @@ class SmsParserEngine {
           receivedAt: sms.receivedAt,
           status: AppConstants.smsStatusIgnored,
           failureReason: 'Non-banking sender ID',
-          createdAt: now,
-        ),
-      );
-    }
-
-    if (matchedSender != null && !matchedSender.isEnabled) {
-      return ParsedSmsOutcome(
-        log: SmsLogModel(
-          senderId: sms.sender,
-          body: sms.body,
-          receivedAt: sms.receivedAt,
-          status: AppConstants.smsStatusIgnored,
-          failureReason: 'Sender disabled in detection settings',
           createdAt: now,
         ),
       );
@@ -324,7 +323,7 @@ class SmsParserEngine {
         ? '$bankShort ••${accountMatch.group(1)}'
         : null;
     final refMatch = _refRegex.firstMatch(sms.body);
-    final reference = refMatch?.group(1);
+    final reference = refMatch?.group(1)?.toUpperCase();
     final paymentMethod = _detectPaymentMethod(lower);
 
     final matchedCategory = _matchCategory(
@@ -335,6 +334,7 @@ class SmsParserEngine {
     );
 
     final smsHash = computeSmsHash(sms.sender, sms.body, sms.receivedAt);
+    final smsId = persistableSmsId(sms.id);
 
     final transaction = TransactionModel(
       amount: amount,
@@ -352,6 +352,7 @@ class SmsParserEngine {
       detectionSource: AppConstants.sourceSms,
       originalSms: sms.body,
       smsSender: sms.sender,
+      smsId: smsId,
       smsHash: smsHash,
       createdAt: now,
       updatedAt: now,
@@ -655,15 +656,158 @@ class SmsParserEngine {
         .join(' ');
   }
 
-  /// Deterministic hash for SMS deduplication using second-level timestamp.
-  static String computeSmsHash(
-    String sender,
-    String body,
-    DateTime receivedAt,
-  ) {
-    final secondEpoch = receivedAt.millisecondsSinceEpoch ~/ 1000;
-    final payload =
-        '${sender.trim().toUpperCase()}|${body.trim()}|$secondEpoch';
+  /// Normalizes Indian DLT sender IDs (e.g. `AD-CANBNK-S` -> `CANBNK`).
+  static String normalizeSender(String sender) {
+    var s = sender.trim().toUpperCase().replaceAll(RegExp(r'\s+'), '');
+    if (s.isEmpty) return '';
+    s = s.replaceFirst(RegExp(r'^[A-Z]{2}[-_](?=.{3,})'), '');
+    final suffixMatch = RegExp(r'^(.{3,})[-_][STPG]$').firstMatch(s);
+    if (suffixMatch != null) {
+      s = suffixMatch.group(1)!;
+    }
+    return s;
+  }
+
+  /// Collapses line breaks and repeated whitespace for consistent hashing.
+  static String normalizeBody(String body) {
+    return body.replaceAll(RegExp(r'\s+'), ' ').trim();
+  }
+
+  /// Returns `true` for temporary IDs that should be upgraded to a real inbox `_ID`.
+  static bool isSyntheticSmsId(String? id) {
+    if (id == null || id.isEmpty) return true;
+    return id.startsWith('live_') || id.startsWith('custom_');
+  }
+
+  /// Returns the SMS ID to persist in SQLite, omitting ephemeral custom test IDs.
+  static String? persistableSmsId(String? id) {
+    final trimmed = id?.trim() ?? '';
+    if (trimmed.isEmpty || trimmed.startsWith('custom_')) return null;
+    return trimmed;
+  }
+
+  /// Canonicalizes bank names, abbreviations, card/UPI labels, and sender codes.
+  static String? canonicalBankKey(String? raw) {
+    if (raw == null) return null;
+    final lower = raw.trim().toLowerCase();
+    if (lower.isEmpty || lower == 'manual entry') return null;
+
+    if (lower.contains('hdfc')) return 'hdfc';
+    if (lower.contains('icici')) return 'icici';
+    if (lower.contains('state bank') ||
+        lower.contains('sbiinb') ||
+        lower.contains('sbipsg') ||
+        lower.contains('sbiupi') ||
+        lower.contains('cbssbi') ||
+        lower.contains('atmsbi') ||
+        lower.contains('sbicrd') ||
+        RegExp(r'\bsbi\b').hasMatch(lower)) {
+      return 'sbi';
+    }
+    if (lower.contains('axis')) return 'axis';
+    if (lower.contains('kotak')) return 'kotak';
+    if (lower.contains('indus')) return 'indusind';
+    if (lower.contains('yes bank') || lower.contains('yesbnk') || lower == 'yes') {
+      return 'yes';
+    }
+    if (lower.contains('paytm')) return 'paytm';
+    if (lower.contains('idfc')) return 'idfc';
+    if (lower.contains('canara') || lower.contains('canbnk')) return 'canara';
+    if (lower.contains('baroda') ||
+        lower.contains('boftxt') ||
+        lower.contains('bobsms') ||
+        lower.contains('bobtxn') ||
+        RegExp(r'\bbob\b').hasMatch(lower)) {
+      return 'bob';
+    }
+    if (lower.contains('punjab national') ||
+        lower.contains('pnbsms') ||
+        RegExp(r'\bpnb\b').hasMatch(lower)) {
+      return 'pnb';
+    }
+    if (lower.contains('union bank') ||
+        lower.contains('unionb') ||
+        RegExp(r'\bubi\b').hasMatch(lower)) {
+      return 'union';
+    }
+    if (lower.contains('federal') || lower.contains('fedbnk')) return 'federal';
+    if (lower.contains('idbi')) return 'idbi';
+    if (lower.contains('indian overseas') ||
+        lower.contains('iobchn') ||
+        RegExp(r'\biob\b').hasMatch(lower)) {
+      return 'iob';
+    }
+    if (lower.contains('uco')) return 'uco';
+    if (lower.contains('maharashtra') || lower.contains('mahabk')) {
+      return 'maharashtra';
+    }
+    if (lower.contains('central bank') || lower.contains('centbk')) {
+      return 'central';
+    }
+    if (lower.contains('south indian') ||
+        lower.contains('sibsms') ||
+        RegExp(r'\bsib\b').hasMatch(lower)) {
+      return 'sib';
+    }
+    if (lower.contains('rbl')) return 'rbl';
+    if (lower.contains('au small') ||
+        lower.contains('aubank') ||
+        RegExp(r'\bau bank\b').hasMatch(lower)) {
+      return 'au';
+    }
+    if (lower.contains('bandhan') || lower.contains('bandhn')) return 'bandhan';
+    if (lower.contains('airtel') || lower.contains('airbnk')) return 'airtel';
+    if (lower.contains('jio') || lower.contains('jiopay')) return 'jio';
+    if (lower.contains('india post') || lower.contains('ippb')) return 'ippb';
+
+    final cleaned = lower
+        .replaceAll(
+          RegExp(r'\b(payments?|bank|ltd|limited|of|india|card|upi)\b'),
+          ' ',
+        )
+        .replaceAll(RegExp(r'[^a-z0-9]'), '');
+    return cleaned.isEmpty ? null : cleaned;
+  }
+
+  /// Checks whether two bank names/labels can refer to the same bank.
+  static bool banksAreCompatible(String? a, String? b) {
+    final keyA = canonicalBankKey(a);
+    final keyB = canonicalBankKey(b);
+    if (keyA == null || keyB == null) return true;
+    return keyA == keyB || keyA.contains(keyB) || keyB.contains(keyA);
+  }
+
+  /// Extracts trailing 3-4 account/card mask digits for fuzzy matching.
+  static String? extractAccountDigits(String? mask) {
+    if (mask == null || mask.trim().isEmpty) return null;
+    final match = RegExp(r'(\d{3,4})\D*$').firstMatch(mask.trim());
+    return match?.group(1);
+  }
+
+  /// Checks whether two account masks can refer to the same account/card.
+  static bool accountsAreCompatible(String? a, String? b) {
+    final digitsA = extractAccountDigits(a);
+    final digitsB = extractAccountDigits(b);
+    if (digitsA == null || digitsB == null) return true;
+    if (digitsA == digitsB) return true;
+    if (digitsA.length != digitsB.length) {
+      return digitsA.endsWith(digitsB) || digitsB.endsWith(digitsA);
+    }
+    return false;
+  }
+
+  /// Compatible transaction directions for deduplication across toggle changes.
+  static List<String> compatibleDedupeTypes(String type) {
+    if (type == AppConstants.typeExpense || type == AppConstants.typeTransfer) {
+      return const [AppConstants.typeExpense, AppConstants.typeTransfer];
+    }
+    if (type == AppConstants.typeIncome || type == AppConstants.typeRefund) {
+      return const [AppConstants.typeIncome, AppConstants.typeRefund];
+    }
+    return [type];
+  }
+
+  static String _dualHash(String payload) {
     var h1 = 0x811c9dc5;
     var h2 = 0x9e3779b9;
     for (final code in payload.codeUnits) {
@@ -671,7 +815,28 @@ class SmsParserEngine {
       h1 = (h1 * 0x01000193) & 0xFFFFFFFF;
       h2 = ((h2 << 5) + h2 + code) & 0xFFFFFFFF;
     }
-    return 'sms_${h1.toRadixString(16)}_${h2.toRadixString(16)}';
+    return '${h1.toRadixString(16).padLeft(8, '0')}_${h2.toRadixString(16).padLeft(8, '0')}';
+  }
+
+  /// Deterministic hash for SMS deduplication using normalized sender/body
+  /// and second-level timestamp.
+  static String computeSmsHash(
+    String sender,
+    String body,
+    DateTime receivedAt,
+  ) {
+    final secondEpoch = receivedAt.millisecondsSinceEpoch ~/ 1000;
+    final payload =
+        '${normalizeSender(sender)}|${normalizeBody(body).toLowerCase()}|$secondEpoch';
+    return 'sms_${_dualHash(payload)}';
+  }
+
+  /// Timestamp-independent fingerprint for reconciling live broadcasts with
+  /// inbox messages whose delivery timestamps may skew slightly.
+  static String computeBodyFingerprint(String sender, String body) {
+    final payload =
+        '${normalizeSender(sender)}|${normalizeBody(body).toLowerCase()}';
+    return 'fp_${_dualHash(payload)}';
   }
 
   /// Realistic sample inbox batch used when scanning on emulators/desktop

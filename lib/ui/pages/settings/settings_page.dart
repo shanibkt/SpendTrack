@@ -3,6 +3,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../data/models/settings/settings_state_model.dart';
+import '../../../service/local_service/settings/backup_local_service.dart';
 import '../../../util/app_color.dart';
 import '../../../util/app_constants.dart';
 import '../../../util/app_route.dart';
@@ -356,15 +357,48 @@ class _SettingsPageState extends State<SettingsPage> {
                     onExportCsv: () => context.read<SettingsBloc>().add(
                       const ExportTransactionsCsv(),
                     ),
-                    onRestoreFile: (path) => context.read<SettingsBloc>().add(
-                      RestoreLocalBackup(path),
-                    ),
-                    onImportJson: (json) => context.read<SettingsBloc>().add(
-                      RestoreBackupFromJson(json),
-                    ),
-                    onPickAndRestore: () => context.read<SettingsBloc>().add(
-                      const PickAndRestoreBackup(),
-                    ),
+                    onRestoreFile: (path, mode) async {
+                      if (mode == ImportMode.replace) {
+                        final ok = await CommonMethods.showConfirmDeleteDialog(
+                          context,
+                          title: 'Replace Existing Transactions?',
+                          message: 'Replaces current transactions and budgets with this backup. Already-read SMS history is preserved.',
+                          confirmLabel: 'Replace All',
+                        );
+                        if (!ok || !context.mounted) return;
+                      }
+                      context.read<SettingsBloc>().add(
+                        RestoreLocalBackup(path, mode: mode),
+                      );
+                    },
+                    onImportJson: (json, mode) async {
+                      if (mode == ImportMode.replace) {
+                        final ok = await CommonMethods.showConfirmDeleteDialog(
+                          context,
+                          title: 'Replace Existing Transactions?',
+                          message: 'Replaces current transactions and budgets with the pasted data. Already-read SMS history is preserved.',
+                          confirmLabel: 'Replace All',
+                        );
+                        if (!ok || !context.mounted) return;
+                      }
+                      context.read<SettingsBloc>().add(
+                        RestoreBackupFromJson(json, mode: mode),
+                      );
+                    },
+                    onPickAndRestore: (mode) async {
+                      if (mode == ImportMode.replace) {
+                        final ok = await CommonMethods.showConfirmDeleteDialog(
+                          context,
+                          title: 'Replace Existing Transactions?',
+                          message: 'Replaces current transactions and budgets with the selected file. Already-read SMS history is preserved.',
+                          confirmLabel: 'Replace All',
+                        );
+                        if (!ok || !context.mounted) return;
+                      }
+                      context.read<SettingsBloc>().add(
+                        PickAndRestoreBackup(mode: mode),
+                      );
+                    },
                     onShareFile: (path) => context.read<SettingsBloc>().add(
                       ShareBackupFile(path),
                     ),

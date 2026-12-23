@@ -2,6 +2,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../data/models/settings/settings_state_model.dart';
+import '../../../../service/local_service/settings/backup_local_service.dart';
 import '../../../../util/app_color.dart';
 import '../../../../util/app_constants.dart';
 import '../../../../util/common_methods.dart';
@@ -103,9 +104,9 @@ class BackupManagerSheet extends StatefulWidget {
   final List<BackupFileItem> backups;
   final VoidCallback onCreateBackup;
   final VoidCallback onExportCsv;
-  final ValueChanged<String> onRestoreFile;
-  final ValueChanged<String> onImportJson;
-  final VoidCallback onPickAndRestore;
+  final void Function(String filePath, ImportMode mode) onRestoreFile;
+  final void Function(String jsonOrCsv, ImportMode mode) onImportJson;
+  final void Function(ImportMode mode) onPickAndRestore;
   final ValueChanged<String> onShareFile;
 
   const BackupManagerSheet({
@@ -126,6 +127,7 @@ class BackupManagerSheet extends StatefulWidget {
 class _BackupManagerSheetState extends State<BackupManagerSheet> {
   final TextEditingController _jsonCtrl = TextEditingController();
   bool _showJsonImport = false;
+  ImportMode _importMode = ImportMode.merge;
 
   @override
   void dispose() {
@@ -198,13 +200,64 @@ class _BackupManagerSheetState extends State<BackupManagerSheet> {
               ],
             ),
             SizedBox(height: 12.h),
+            appTextView(
+              'Import Mode',
+              fontSize: 12.5.sp,
+              fontWeight: FontWeight.w600,
+              color: AppColor.primaryText(context),
+            ),
+            SizedBox(height: 6.h),
+            Row(
+              children: [
+                Expanded(
+                  child: appButton(
+                    onPressed: () =>
+                        setState(() => _importMode = ImportMode.merge),
+                    label: 'Merge (Safe)',
+                    variant: _importMode == ImportMode.merge
+                        ? AppButtonVariant.primary
+                        : AppButtonVariant.outlined,
+                    height: 36.h,
+                    fontSize: 12.sp,
+                  ),
+                ),
+                SizedBox(width: 8.w),
+                Expanded(
+                  child: appButton(
+                    onPressed: () =>
+                        setState(() => _importMode = ImportMode.replace),
+                    label: 'Replace All',
+                    variant: _importMode == ImportMode.replace
+                        ? AppButtonVariant.primary
+                        : AppButtonVariant.outlined,
+                    backgroundColor: _importMode == ImportMode.replace
+                        ? AppColor.warningAmber
+                        : null,
+                    foregroundColor: _importMode == ImportMode.replace
+                        ? AppColor.midnightNavy
+                        : null,
+                    height: 36.h,
+                    fontSize: 12.sp,
+                  ),
+                ),
+              ],
+            ),
+            SizedBox(height: 4.h),
+            appTextView(
+              _importMode == ImportMode.merge
+                  ? 'Skips duplicates and keeps existing transactions and read SMS history.'
+                  : 'Replaces current transactions while preserving read SMS history.',
+              fontSize: 11.sp,
+              color: AppColor.secondaryText(context),
+            ),
+            SizedBox(height: 12.h),
             Row(
               children: [
                 Expanded(
                   child: appButton(
                     onPressed: () {
                       Navigator.of(context).pop();
-                      widget.onPickAndRestore();
+                      widget.onPickAndRestore(_importMode);
                     },
                     label: 'Import JSON/CSV',
                     icon: Icons.folder_open_rounded,
@@ -244,10 +297,14 @@ class _BackupManagerSheetState extends State<BackupManagerSheet> {
               SizedBox(height: 8.h),
               appButton(
                 onPressed: () {
+                  final pasted = _jsonCtrl.text;
+                  final mode = _importMode;
                   Navigator.of(context).pop();
-                  widget.onImportJson(_jsonCtrl.text);
+                  widget.onImportJson(pasted, mode);
                 },
-                label: 'Restore Pasted Data',
+                label: _importMode == ImportMode.merge
+                    ? 'Merge Pasted Data'
+                    : 'Replace With Pasted Data',
                 width: double.infinity,
               ),
             ],
@@ -323,9 +380,11 @@ class _BackupManagerSheetState extends State<BackupManagerSheet> {
                         appButton(
                           onPressed: () {
                             Navigator.of(context).pop();
-                            widget.onRestoreFile(b.filePath);
+                            widget.onRestoreFile(b.filePath, _importMode);
                           },
-                          label: 'Restore',
+                          label: _importMode == ImportMode.merge
+                              ? 'Merge'
+                              : 'Replace',
                           variant: AppButtonVariant.secondary,
                           height: 32.h,
                           padding: EdgeInsets.symmetric(horizontal: 10.w),
