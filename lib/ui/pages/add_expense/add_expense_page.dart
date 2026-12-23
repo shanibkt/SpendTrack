@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:material_ui/material_ui.dart';
@@ -219,6 +220,11 @@ class _AddExpensePageState extends State<AddExpensePage> {
                                     const TextInputType.numberWithOptions(
                                       decimal: true,
                                     ),
+                                inputFormatters: [
+                                  FilteringTextInputFormatter.allow(
+                                    RegExp(r'^(\d+)?\.?\d{0,2}$'),
+                                  ),
+                                ],
                                 style: TextStyle(
                                   fontSize: 32.sp,
                                   fontWeight: FontWeight.w800,
