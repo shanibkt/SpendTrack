@@ -194,6 +194,7 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
         if (!event.reseedSampleData) {
           await AppSp.clearLastScanTime();
           await AppSp.clearSmsWatermarkTime();
+          await AppSp.clearImportedCsvRange();
         }
         emit(
           SettingsActionSuccess(

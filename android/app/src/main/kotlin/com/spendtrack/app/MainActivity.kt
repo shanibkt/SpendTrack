@@ -156,6 +156,30 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
 
+                    "getAppVersion" -> {
+                        try {
+                            val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                packageManager.getPackageInfo(
+                                    packageName,
+                                    PackageManager.PackageInfoFlags.of(0)
+                                )
+                            } else {
+                                @Suppress("DEPRECATION")
+                                packageManager.getPackageInfo(packageName, 0)
+                            }
+                            val versionName = pkgInfo.versionName ?: "1.0.0"
+                            val buildNumber = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                pkgInfo.longVersionCode
+                            } else {
+                                @Suppress("DEPRECATION")
+                                pkgInfo.versionCode.toLong()
+                            }
+                            result.success("$versionName (Build $buildNumber)")
+                        } catch (_: Exception) {
+                            result.success(null)
+                        }
+                    }
+
                     else -> result.notImplemented()
                 }
             }

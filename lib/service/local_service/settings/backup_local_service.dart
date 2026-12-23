@@ -866,6 +866,9 @@ class BackupLocalService {
           latestTxDate,
           forceReset: mode == ImportMode.replace,
         );
+        if (mode == ImportMode.replace) {
+          await AppSp.clearImportedCsvRange();
+        }
 
         return BackupImportResult(
           importedCount: importedCount,
@@ -1215,8 +1218,17 @@ class BackupLocalService {
           }
         });
 
+        DateTime? earliestTxDate;
         DateTime? latestTxDate;
+        bool hasSmsIdentity = false;
         for (final item in parsedRows) {
+          if (item.smsId != null || item.smsHash != null) {
+            hasSmsIdentity = true;
+          }
+          if (earliestTxDate == null ||
+              item.transactionDate.isBefore(earliestTxDate)) {
+            earliestTxDate = item.transactionDate;
+          }
           if (latestTxDate == null ||
               item.transactionDate.isAfter(latestTxDate)) {
             latestTxDate = item.transactionDate;
@@ -1226,6 +1238,23 @@ class BackupLocalService {
           latestTxDate,
           forceReset: mode == ImportMode.replace,
         );
+        if (mode == ImportMode.replace) {
+          if (!hasSmsIdentity &&
+              earliestTxDate != null &&
+              latestTxDate != null) {
+            final minDayStart = DateTime(
+              earliestTxDate.year,
+              earliestTxDate.month,
+              earliestTxDate.day,
+            ).millisecondsSinceEpoch;
+            await AppSp.setImportedCsvRange(
+              minMs: minDayStart,
+              maxMs: latestTxDate.millisecondsSinceEpoch,
+            );
+          } else {
+            await AppSp.clearImportedCsvRange();
+          }
+        }
 
         return BackupImportResult(
           importedCount: importedCount,

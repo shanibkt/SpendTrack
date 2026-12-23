@@ -459,10 +459,13 @@ class PrivacyInfoSheet extends StatelessWidget {
 }
 
 class AboutInfoSheet extends StatelessWidget {
-  const AboutInfoSheet({super.key});
+  final String? appVersion;
+
+  const AboutInfoSheet({super.key, this.appVersion});
 
   @override
   Widget build(BuildContext context) {
+    final resolvedVersion = appVersion ?? AppConstants.appVersion;
     return Container(
       padding: EdgeInsets.fromLTRB(20.w, 12.h, 20.w, 28.h),
       decoration: BoxDecoration(
@@ -498,7 +501,7 @@ class AboutInfoSheet extends StatelessWidget {
               SizedBox(width: 12.w),
               Expanded(
                 child: appTextView(
-                  'SpendTrack ${AppConstants.appVersion}',
+                  'SpendTrack $resolvedVersion',
                   fontSize: 18.sp,
                   fontWeight: FontWeight.w700,
                   color: AppColor.primaryText(context),
@@ -530,7 +533,7 @@ class AboutInfoSheet extends StatelessWidget {
               showLicensePage(
                 context: context,
                 applicationName: AppConstants.appName,
-                applicationVersion: AppConstants.appVersion,
+                applicationVersion: resolvedVersion,
               );
             },
             label: 'View Full License Registry',

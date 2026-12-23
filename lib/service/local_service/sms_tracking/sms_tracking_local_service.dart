@@ -445,10 +445,11 @@ class SmsTrackingLocalService {
       }
     }
 
-    // Query window covering ±15 min AND the entire local calendar day
-    // (to support time-less CSV rows stored at 00:00:00).
+    // Query window covering ±2 hours AND the entire local calendar day
+    // (to support delayed SMS and time-less CSV rows stored at 00:00:00).
     const bodyWindowMs = 10 * 60 * 1000;
     const importedWindowMs = 15 * 60 * 1000;
+    const extendedImportedWindowMs = 2 * 60 * 60 * 1000;
     const manualNoBankWindowMs = 2 * 60 * 1000;
 
     final localDt = tx.transactionDate;
@@ -467,11 +468,11 @@ class SmsTrackingLocalService {
       999,
     ).millisecondsSinceEpoch;
 
-    final queryStartMs = (txDateMs - importedWindowMs) < dayStartMs
-        ? (txDateMs - importedWindowMs)
+    final queryStartMs = (txDateMs - extendedImportedWindowMs) < dayStartMs
+        ? (txDateMs - extendedImportedWindowMs)
         : dayStartMs;
-    final queryEndMs = (txDateMs + importedWindowMs) > dayEndMs
-        ? (txDateMs + importedWindowMs)
+    final queryEndMs = (txDateMs + extendedImportedWindowMs) > dayEndMs
+        ? (txDateMs + extendedImportedWindowMs)
         : dayEndMs;
 
     final candidates = await db.query(
@@ -518,108 +519,143 @@ class SmsTrackingLocalService {
     }
 
     // Tier 5: Imported / Exported / Unlinked row matching (link, never override).
-    Map<String, Object?>? bestRow;
-    int bestScore = 1 << 30;
-    int bestDiffMs = 1 << 30;
+    // Two-pass window: ±15 min high-confidence first, then ±2 hours for delayed SMS.
+    final importMinMs = AppSp.importedCsvMinMs;
+    final importMaxMs = AppSp.importedCsvMaxMs;
+    final inImportedRange =
+        importMinMs != null &&
+        importMaxMs != null &&
+        txDateMs >= importMinMs &&
+        txDateMs <= importMaxMs;
 
-    for (final row in candidates) {
-      final existingSmsId = row[AppDbConstants.colSmsId]?.toString();
-      if (existingSmsId != null &&
-          existingSmsId.isNotEmpty &&
-          !SmsParserEngine.isSyntheticSmsId(existingSmsId) &&
-          existingSmsId != tx.smsId) {
-        // Already linked to a different real inbox SMS.
-        continue;
-      }
+    _TxMatch? pickCandidate({required int maxWindowMs}) {
+      Map<String, Object?>? bestRow;
+      int bestScore = 1 << 30;
+      int bestDiffMs = 1 << 30;
 
-      final existingOrig = SmsParserEngine.normalizeBody(
-        row[AppDbConstants.colOriginalSms]?.toString() ?? '',
-      ).toLowerCase();
-      if (existingOrig.isNotEmpty &&
-          incomingNormBody.isNotEmpty &&
-          existingOrig != incomingNormBody) {
-        // Already belongs to a different SMS body.
-        continue;
-      }
-
-      final existingBank = row[AppDbConstants.colBankName]?.toString();
-      if (!SmsParserEngine.banksAreCompatible(existingBank, tx.bankName)) {
-        continue;
-      }
-
-      final existingAccount = row[AppDbConstants.colAccountMask]?.toString();
-      if (!SmsParserEngine.accountsAreCompatible(
-        existingAccount,
-        tx.accountMask,
-      )) {
-        continue;
-      }
-
-      final existingMs = rowDateMs(row);
-      final existingDt = DateTime.fromMillisecondsSinceEpoch(existingMs);
-      final diffMs = (existingMs - txDateMs).abs();
-      final isMidnightRow =
-          existingDt.hour == 0 &&
-          existingDt.minute == 0 &&
-          existingDt.second == 0 &&
-          existingDt.millisecond == 0;
-      final existingSource =
-          row[AppDbConstants.colDetectionSource]?.toString() ?? '';
-      final existingMethod =
-          row[AppDbConstants.colPaymentMethod]?.toString() ?? '';
-      final hasBankOrAccount =
-          (existingBank != null && existingBank.trim().isNotEmpty) ||
-          (existingAccount != null && existingAccount.trim().isNotEmpty);
-
-      if (isMidnightRow) {
-        final sameDay =
-            existingDt.year == localDt.year &&
-            existingDt.month == localDt.month &&
-            existingDt.day == localDt.day;
-        if (!sameDay ||
-            (existingSource != AppConstants.sourceSms && !hasBankOrAccount)) {
+      for (final row in candidates) {
+        final existingSmsId = row[AppDbConstants.colSmsId]?.toString();
+        if (existingSmsId != null &&
+            existingSmsId.isNotEmpty &&
+            !SmsParserEngine.isSyntheticSmsId(existingSmsId) &&
+            existingSmsId != tx.smsId) {
+          // Already linked to a different real inbox SMS.
           continue;
         }
-      } else if (existingSource == AppConstants.sourceManual &&
-          !hasBankOrAccount) {
-        if (existingMethod.toLowerCase() == 'cash') {
+
+        final existingOrig = SmsParserEngine.normalizeBody(
+          row[AppDbConstants.colOriginalSms]?.toString() ?? '',
+        ).toLowerCase();
+        if (existingOrig.isNotEmpty &&
+            incomingNormBody.isNotEmpty &&
+            existingOrig != incomingNormBody) {
+          // Already belongs to a different SMS body.
           continue;
         }
-        if (diffMs > manualNoBankWindowMs) continue;
-      } else {
-        if (diffMs > importedWindowMs) continue;
+
+        final existingAccount = row[AppDbConstants.colAccountMask]?.toString();
+        if (!SmsParserEngine.accountsAreCompatible(
+          existingAccount,
+          tx.accountMask,
+        )) {
+          continue;
+        }
+        final existingDigits = SmsParserEngine.extractAccountDigits(
+          existingAccount,
+        );
+        final incomingDigits = SmsParserEngine.extractAccountDigits(
+          tx.accountMask,
+        );
+        final exactAccountDigitsMatch =
+            existingDigits != null &&
+            incomingDigits != null &&
+            SmsParserEngine.accountsAreCompatible(
+              existingAccount,
+              tx.accountMask,
+            );
+
+        final existingBank = row[AppDbConstants.colBankName]?.toString();
+        if (!SmsParserEngine.banksAreCompatible(existingBank, tx.bankName)) {
+          // Inside an imported CSV range, allow linking on exact account digits
+          // even when the CSV used an unknown custom bank label.
+          if (!(inImportedRange && exactAccountDigitsMatch)) {
+            continue;
+          }
+        }
+
+        final existingMs = rowDateMs(row);
+        final existingDt = DateTime.fromMillisecondsSinceEpoch(existingMs);
+        final diffMs = (existingMs - txDateMs).abs();
+        final isMidnightRow =
+            existingDt.hour == 0 &&
+            existingDt.minute == 0 &&
+            existingDt.second == 0 &&
+            existingDt.millisecond == 0;
+        final existingSource =
+            row[AppDbConstants.colDetectionSource]?.toString() ?? '';
+        final existingMethod =
+            (row[AppDbConstants.colPaymentMethod]?.toString() ?? '')
+                .trim()
+                .toLowerCase();
+        final isCashMethod = existingMethod == 'cash';
+        final hasBankOrAccount =
+            (existingBank != null && existingBank.trim().isNotEmpty) ||
+            (existingAccount != null && existingAccount.trim().isNotEmpty);
+        final isLinkableNonCash =
+            existingMethod.isNotEmpty && !isCashMethod;
+
+        if (isMidnightRow) {
+          final sameDay =
+              existingDt.year == localDt.year &&
+              existingDt.month == localDt.month &&
+              existingDt.day == localDt.day;
+          if (!sameDay ||
+              (existingSource != AppConstants.sourceSms &&
+                  !hasBankOrAccount &&
+                  !isLinkableNonCash)) {
+            continue;
+          }
+        } else if (existingSource == AppConstants.sourceManual &&
+            !hasBankOrAccount) {
+          if (isCashMethod) {
+            continue;
+          }
+          final manualLimit = isLinkableNonCash
+              ? maxWindowMs
+              : manualNoBankWindowMs;
+          if (diffMs > manualLimit) continue;
+        } else {
+          if (diffMs > maxWindowMs) continue;
+        }
+
+        // Rank candidates: prefer matching bank + account + non-midnight proximity.
+        int score = 0;
+        if (SmsParserEngine.canonicalBankKey(existingBank) != null &&
+            SmsParserEngine.canonicalBankKey(existingBank) ==
+                SmsParserEngine.canonicalBankKey(tx.bankName)) {
+          score -= 100;
+        }
+        if (exactAccountDigitsMatch) {
+          score -= 100;
+        }
+        if (!isMidnightRow) {
+          score -= 20;
+        }
+
+        if (bestRow == null ||
+            score < bestScore ||
+            (score == bestScore && diffMs < bestDiffMs)) {
+          bestRow = row;
+          bestScore = score;
+          bestDiffMs = diffMs;
+        }
       }
 
-      // Rank candidates: prefer matching bank + account + non-midnight proximity.
-      int score = 0;
-      if (SmsParserEngine.canonicalBankKey(existingBank) != null &&
-          SmsParserEngine.canonicalBankKey(existingBank) ==
-              SmsParserEngine.canonicalBankKey(tx.bankName)) {
-        score -= 100;
-      }
-      if (SmsParserEngine.extractAccountDigits(existingAccount) != null &&
-          SmsParserEngine.extractAccountDigits(existingAccount) ==
-              SmsParserEngine.extractAccountDigits(tx.accountMask)) {
-        score -= 100;
-      }
-      if (!isMidnightRow) {
-        score -= 20;
-      }
-
-      if (bestRow == null ||
-          score < bestScore ||
-          (score == bestScore && diffMs < bestDiffMs)) {
-        bestRow = row;
-        bestScore = score;
-        bestDiffMs = diffMs;
-      }
+      return bestRow != null ? toMatch(bestRow, forceLink: true) : null;
     }
 
-    if (bestRow != null) {
-      return toMatch(bestRow, forceLink: true);
-    }
-
-    return null;
+    return pickCandidate(maxWindowMs: importedWindowMs) ??
+        pickCandidate(maxWindowMs: extendedImportedWindowMs);
   }
 
   Future<void> _backfillSmsMetadata(
@@ -773,6 +809,39 @@ class SmsTrackingLocalService {
       return (savedTx: null, isDuplicate: true, isLinked: match.isLink);
     }
 
+    // Protect omitted/deleted rows inside a plain 10-column CSV replacement range
+    // from silently reappearing during a full/overlap scan.
+    final importMinMs = AppSp.importedCsvMinMs;
+    final importMaxMs = AppSp.importedCsvMaxMs;
+    final rawMs = rawSms.receivedAt.millisecondsSinceEpoch;
+    if (importMinMs != null &&
+        importMaxMs != null &&
+        rawMs >= importMinMs &&
+        rawMs <= importMaxMs) {
+      await _recordProcessedSms(
+        db,
+        smsId: rawSms.id,
+        smsHash: smsHash,
+        bodyFingerprint: bodyFingerprint,
+        receivedAt: rawSms.receivedAt,
+        status: AppConstants.smsStatusIgnored,
+      );
+      await _insertSmsLogIfNew(
+        db,
+        SmsLogModel(
+          senderId: outcome.log.senderId,
+          body: outcome.log.body,
+          receivedAt: rawSms.receivedAt,
+          status: AppConstants.smsStatusIgnored,
+          parsedAmount: outcome.log.parsedAmount,
+          parsedMerchant: outcome.log.parsedMerchant,
+          failureReason: 'Inside imported CSV date range',
+          createdAt: DateTime.now(),
+        ),
+      );
+      return (savedTx: null, isDuplicate: false, isLinked: false);
+    }
+
     final txMap = tx.toMap();
     final savedId = txMap[AppDbConstants.colId] as String;
     final insertedRowId = await db.insert(
@@ -864,7 +933,8 @@ class SmsTrackingLocalService {
           permStatus = SmsPermissionStatus.unavailable;
         }
         final watermarkBase = AppSp.smsWatermarkTime ?? AppSp.lastScanTime;
-        final rawSinceMs = scanAll
+        final autoFullScan = scanAll || (since == null && watermarkBase == null);
+        final rawSinceMs = autoFullScan
             ? null
             : (since?.millisecondsSinceEpoch ??
                   (incremental ? watermarkBase?.millisecondsSinceEpoch : null));
@@ -964,7 +1034,10 @@ class SmsTrackingLocalService {
               } else if (persisted.isDuplicate) {
                 duplicate++;
                 if (persisted.isLinked) linked++;
-              } else if (outcome.log.status == AppConstants.smsStatusIgnored) {
+              } else if (outcome.transaction != null ||
+                  outcome.log.status == AppConstants.smsStatusIgnored) {
+                // outcome.transaction != null && !savedTx && !isDuplicate means
+                // skipped safely by the imported plain-CSV date range guard.
                 ignored++;
               } else {
                 unrecognized++;
@@ -980,42 +1053,31 @@ class SmsTrackingLocalService {
           });
         }
 
-        if (scanAll) {
-          int offset = 0;
-          bool usedFallback = false;
-          while (true) {
-            final page = await _smsChannel.readInboxPage(
-              pageSize: 400,
-              offset: offset,
-              sinceMs: null,
-            );
-            if (page.messages.isEmpty && !page.hasMore && offset == 0) {
-              if (useFallbackIfEmpty) {
-                usedFallback = true;
-              }
-              break;
-            }
-            hadRealMessages = hadRealMessages || page.messages.isNotEmpty;
-            await processMessagesBatch(page.messages, page.totalCount);
-            if (!page.hasMore || page.nextOffset <= offset) break;
-            offset = page.nextOffset;
-          }
-          if (usedFallback) {
-            final fallback = SmsParserEngine.sampleInboxBatch();
-            await processMessagesBatch(fallback, fallback.length);
-          }
-        } else {
-          final rawMessages = await _smsChannel.readInboxMessages(
-            limit: 5000,
+        // Always paginate in chunks of 400 with no 5,000-message cap.
+        // First run (no baseline) automatically scans the full inbox;
+        // subsequent incremental runs pass sinceMs = watermark - 2 min.
+        int offset = 0;
+        bool usedFallback = false;
+        while (true) {
+          final page = await _smsChannel.readInboxPage(
+            pageSize: 400,
+            offset: offset,
             sinceMs: sinceMs,
           );
-          hadRealMessages = rawMessages.isNotEmpty;
-          final messages = rawMessages.isNotEmpty
-              ? rawMessages
-              : (useFallbackIfEmpty
-                    ? SmsParserEngine.sampleInboxBatch()
-                    : const <RawSmsMessage>[]);
-          await processMessagesBatch(messages, messages.length);
+          if (page.messages.isEmpty && !page.hasMore && offset == 0) {
+            if (useFallbackIfEmpty) {
+              usedFallback = true;
+            }
+            break;
+          }
+          hadRealMessages = hadRealMessages || page.messages.isNotEmpty;
+          await processMessagesBatch(page.messages, page.totalCount);
+          if (!page.hasMore || page.nextOffset <= offset) break;
+          offset = page.nextOffset;
+        }
+        if (usedFallback) {
+          final fallback = SmsParserEngine.sampleInboxBatch();
+          await processMessagesBatch(fallback, fallback.length);
         }
 
         // Only advance scan timestamps when we actually had permission or read SMS,

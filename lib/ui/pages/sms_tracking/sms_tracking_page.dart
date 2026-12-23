@@ -241,18 +241,12 @@ class _SmsTrackingPageState extends State<SmsTrackingPage> {
                 ],
               ),
               SizedBox(height: 10.h),
-              appButton(
-                onPressed: isScanning
-                    ? null
-                    : () => context.read<SmsTrackingBloc>().add(
-                        const RunSmsScan(scanAll: true),
-                      ),
-                label: isScanning
-                    ? 'Analyzing All Messages...'
-                    : 'Analyze All Existing Messages (No Limit)',
-                icon: Icons.all_inbox_rounded,
-                variant: AppButtonVariant.outlined,
-                width: double.infinity,
+              appTextView(
+                overview.lastScanAt == null
+                    ? 'First scan checks your full inbox once with no limit; future scans only read new messages.'
+                    : 'Checks new messages only — already-read SMS and imported records are skipped.',
+                fontSize: 11.sp,
+                color: AppColor.secondaryText(context),
               ),
             ],
           ),

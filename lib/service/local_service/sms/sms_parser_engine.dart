@@ -759,6 +759,48 @@ class SmsParserEngine {
     if (lower.contains('airtel') || lower.contains('airbnk')) return 'airtel';
     if (lower.contains('jio') || lower.contains('jiopay')) return 'jio';
     if (lower.contains('india post') || lower.contains('ippb')) return 'ippb';
+    if (lower.contains('indian bank') || lower.contains('indbnk')) {
+      return 'indianbank';
+    }
+    if (lower.contains('bank of india') ||
+        lower.contains('boind') ||
+        RegExp(r'\bboi\b').hasMatch(lower)) {
+      return 'boi';
+    }
+    if (lower.contains('karnataka bank') || lower.contains('ktkbnk')) {
+      return 'karnataka';
+    }
+    if (lower.contains('karur vysya') || lower.contains('kvb')) return 'kvb';
+    if (lower.contains('dcb bank') || lower.contains('dcbbnk')) return 'dcb';
+    if (lower.contains('hsbc')) return 'hsbc';
+    if (lower.contains('citi')) return 'citi';
+    if (lower.contains('standard chartered') ||
+        lower.contains('scbl') ||
+        RegExp(r'\bscb\b').hasMatch(lower)) {
+      return 'scb';
+    }
+    if (lower.contains('equitas')) return 'equitas';
+    if (lower.contains('ujjivan')) return 'ujjivan';
+    if (lower.contains('esaf')) return 'esaf';
+    if (lower.contains('csb bank') || lower.contains('csbbnk')) return 'csb';
+    if (lower.contains('jk bank') ||
+        lower.contains('j&k bank') ||
+        lower.contains('jammu') ||
+        lower.contains('jkb')) {
+      return 'jkb';
+    }
+    if (lower.contains('phonepe')) return 'phonepe';
+    if (lower.contains('google pay') || lower.contains('gpay')) return 'gpay';
+    if (lower.contains('amazon pay') || lower.contains('amzn')) {
+      return 'amazonpay';
+    }
+    if (lower.contains('slice')) return 'slice';
+    if (lower.contains('fi money') || lower.contains('fibank')) return 'fi';
+    if (lower.contains('jupiter')) return 'jupiter';
+    if (lower.contains('onecard') || lower.contains('one card')) {
+      return 'onecard';
+    }
+    if (lower.contains('cred')) return 'cred';
 
     final cleaned = lower
         .replaceAll(

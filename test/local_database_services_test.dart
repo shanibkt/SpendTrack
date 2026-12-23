@@ -1132,11 +1132,152 @@ void main() {
     );
     expect(all.transactions.length, 2);
   });
+
+  test('smart incremental scan runs full paginated scan on first run, then uses watermark', () async {
+    final t1 = DateTime(2026, 12, 20, 10, 0);
+    final t2 = DateTime(2026, 12, 23, 10, 0);
+    final channel = _FakePagedSmsChannel([
+      RawSmsMessage(
+        id: 's1',
+        sender: 'AD-HDFCBK',
+        body: 'INR 110.00 debited from HDFC Bank A/c XX4821 via UPI to Swiggy. Ref 123001.',
+        receivedAt: t1,
+      ),
+      RawSmsMessage(
+        id: 's2',
+        sender: 'AD-HDFCBK',
+        body: 'INR 220.00 debited from HDFC Bank A/c XX4821 via UPI to Zomato. Ref 123002.',
+        receivedAt: t2,
+      ),
+    ]);
+
+    final service = SmsTrackingLocalService(smsChannel: channel);
+
+    // First run with no baseline must pass sinceMs: null and paginate everything
+    final first = await service.scanSmsInbox(incremental: true);
+    expect(channel.lastSinceMs, isNull);
+    expect(first.detectedCount, 2);
+
+    // Second run must pass watermark - 2 min and skip already-read SMS
+    final second = await service.scanSmsInbox(incremental: true);
+    expect(
+      channel.lastSinceMs,
+      t2.subtract(const Duration(minutes: 2)).millisecondsSinceEpoch,
+    );
+    expect(second.detectedCount, 0);
+    expect(second.skippedAlreadyReadCount, 1);
+  });
+
+  test('plain 10-col CSV replace protects range, links delayed/account-digit/non-cash rows, and detects newer SMS', () async {
+    const csvSample =
+        'Month,Date,Time,Type,Amount,Category,Merchant,Account,Bank,Notes\n'
+        'December 2026,18 Dec 2026,10:00,Debit,150.00,Tea & Snack,Cafe,XX931,MyLocalBank,"morning"\n'
+        'December 2026,20 Dec 2026,14:00,Debit,320.00,Food & Dining,Diner,XX4821,HDFC Bank,"lunch"\n';
+
+    final imported = await BackupLocalService().restoreBackupFromCsv(
+      csvSample,
+      mode: ImportMode.replace,
+    );
+    expect(imported, 2);
+    expect(AppSp.importedCsvMinMs, isNotNull);
+    expect(AppSp.importedCsvMaxMs, isNotNull);
+
+    final channel = _FakePagedSmsChannel([
+      // Unknown bank label in CSV, exact account digits match inside range -> linked
+      RawSmsMessage(
+        id: 'r_acct',
+        sender: 'AD-CANBNK',
+        body: 'INR 150.00 debited from Canara Bank A/c XX931 to Cafe. Ref 910001.',
+        receivedAt: DateTime(2026, 12, 18, 10, 8),
+      ),
+      // Delayed SMS (45 minutes later) -> linked by ±2h second pass
+      RawSmsMessage(
+        id: 'r_delay',
+        sender: 'AD-HDFCBK',
+        body: 'INR 320.00 debited from HDFC Bank A/c XX4821 to Diner. Ref 910002.',
+        receivedAt: DateTime(2026, 12, 20, 14, 45),
+      ),
+      // Unmatched/omitted SMS inside imported plain CSV range -> safely skipped
+      RawSmsMessage(
+        id: 'r_omitted',
+        sender: 'AD-HDFCBK',
+        body: 'INR 999.00 debited from HDFC Bank A/c XX4821 to Omitted Shop. Ref 910003.',
+        receivedAt: DateTime(2026, 12, 19, 12, 0),
+      ),
+      // Genuinely new SMS AFTER max imported timestamp -> detected
+      RawSmsMessage(
+        id: 'r_new',
+        sender: 'AD-HDFCBK',
+        body: 'INR 75.00 debited from HDFC Bank A/c XX4821 to Blinkit. Ref 910004.',
+        receivedAt: DateTime(2026, 12, 21, 9, 0),
+      ),
+    ]);
+
+    final scan = await SmsTrackingLocalService(
+      smsChannel: channel,
+    ).scanSmsInbox(scanAll: true);
+    expect(scan.linkedCount, 2);
+    expect(scan.detectedCount, 1);
+    expect(scan.ignoredCount, 1);
+
+    final all = await TransactionLocalService().fetchTransactions(
+      filter: const TransactionFilter(datePreset: 'all'),
+    );
+    expect(all.transactions.length, 3);
+    expect(
+      all.transactions.firstWhere((t) => t.amount == 150.0).categoryName,
+      'Tea & Snack',
+    );
+    expect(
+      all.transactions.firstWhere((t) => t.amount == 320.0).categoryName,
+      'Food & Dining',
+    );
+    expect(
+      all.transactions.any((t) => t.amount == 999.0),
+      isFalse,
+    );
+    expect(
+      all.transactions.any((t) => t.amount == 75.0),
+      isTrue,
+    );
+  });
+
+  test('date-only non-Cash CSV row with blank Bank/Account links to same-day SMS', () async {
+    const csvSample =
+        'Month,Date,Time,Type,Amount,Category,Merchant,Account,Bank,Notes,Payment Method\n'
+        'December 2026,21 Dec 2026,,Debit,480.00,Groceries,Store,,,,UPI\n';
+
+    await BackupLocalService().restoreBackupFromCsv(
+      csvSample,
+      mode: ImportMode.replace,
+    );
+    final channel = _FakePagedSmsChannel([
+      RawSmsMessage(
+        id: 'nc1',
+        sender: 'AD-HDFCBK',
+        body: 'INR 480.00 debited from HDFC Bank A/c XX4821 via UPI to Mart. Ref 920001.',
+        receivedAt: DateTime(2026, 12, 21, 18, 30),
+      ),
+    ]);
+
+    final scan = await SmsTrackingLocalService(
+      smsChannel: channel,
+    ).scanSmsInbox(scanAll: true);
+    expect(scan.linkedCount, 1);
+    expect(scan.detectedCount, 0);
+
+    final tx = (await TransactionLocalService().fetchTransactions(
+      filter: const TransactionFilter(datePreset: 'all'),
+    )).transactions.single;
+    expect(tx.categoryName, 'Groceries');
+    expect(tx.smsId, 'nc1');
+  });
 }
 
 class _FakePagedSmsChannel extends AndroidSmsChannel {
   final List<RawSmsMessage> allMessages;
   int pagesRequested = 0;
+  int? lastSinceMs;
 
   _FakePagedSmsChannel(this.allMessages);
 
@@ -1154,10 +1295,18 @@ class _FakePagedSmsChannel extends AndroidSmsChannel {
     int? sinceMs,
   }) async {
     pagesRequested++;
-    if (offset >= allMessages.length) {
+    if (offset == 0) {
+      lastSinceMs = sinceMs;
+    }
+    final filtered = sinceMs == null
+        ? allMessages
+        : allMessages
+              .where((m) => m.receivedAt.millisecondsSinceEpoch > sinceMs)
+              .toList();
+    if (offset >= filtered.length) {
       return SmsInboxPage(
         messages: const [],
-        totalCount: allMessages.length,
+        totalCount: filtered.length,
         nextOffset: offset,
         hasMore: false,
       );
@@ -1165,10 +1314,10 @@ class _FakePagedSmsChannel extends AndroidSmsChannel {
     // Emit 1 message per page to prove multi-page iteration works
     final nextOffset = offset + 1;
     return SmsInboxPage(
-      messages: [allMessages[offset]],
-      totalCount: allMessages.length,
+      messages: [filtered[offset]],
+      totalCount: filtered.length,
       nextOffset: nextOffset,
-      hasMore: nextOffset < allMessages.length,
+      hasMore: nextOffset < filtered.length,
     );
   }
 }

@@ -364,6 +364,18 @@ void main() {
         isTrue,
       );
       expect(
+        SmsParserEngine.banksAreCompatible('BOI', 'Bank of India'),
+        isTrue,
+      );
+      expect(
+        SmsParserEngine.banksAreCompatible('SCB', 'Standard Chartered Bank'),
+        isTrue,
+      );
+      expect(
+        SmsParserEngine.banksAreCompatible('KVB', 'Karur Vysya Bank'),
+        isTrue,
+      );
+      expect(
         SmsParserEngine.banksAreCompatible('HDFC Bank', 'ICICI Bank'),
         isFalse,
       );

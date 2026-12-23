@@ -4,7 +4,7 @@ class AppConstants {
 
   static const String appName = 'SpendTrack';
   static const String appTagline = 'Your money. Your control.';
-  static const String appVersion = '1.0.0 (Build 1)';
+  static const String appVersion = '1.0.0 (Build 6)';
   static const String appLogoPath = 'assets/logo/new logo.png';
   static const String currencySymbol = '₹';
   static const String smsMethodChannel = 'com.spendtrack.app/sms';

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../data/models/settings/settings_state_model.dart';
 import '../../../service/local_service/settings/backup_local_service.dart';
+import '../../../service/local_service/sms/android_sms_channel.dart';
 import '../../../util/app_color.dart';
 import '../../../util/app_constants.dart';
 import '../../../util/app_route.dart';
@@ -36,11 +37,20 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   SettingsDataModel? _cachedData;
+  String _appVersion = AppConstants.appVersion;
 
   @override
   void initState() {
     super.initState();
     _load();
+    _loadAppVersion();
+  }
+
+  Future<void> _loadAppVersion() async {
+    final version = await AndroidSmsChannel().getAppVersion();
+    if (mounted && version != _appVersion) {
+      setState(() => _appVersion = version);
+    }
   }
 
   void _load() {
@@ -172,6 +182,13 @@ class _SettingsPageState extends State<SettingsPage> {
                       appTextView(
                         '${data.totalTransactions} txns • ${data.totalCategories} categories • ${data.totalBudgets} budgets',
                         fontSize: 11.5.sp,
+                        color: AppColor.secondaryText(context),
+                      ),
+                      SizedBox(height: 2.h),
+                      appTextView(
+                        'Version $_appVersion',
+                        fontSize: 11.sp,
+                        fontWeight: FontWeight.w500,
                         color: AppColor.secondaryText(context),
                       ),
                     ],
@@ -457,12 +474,12 @@ class _SettingsPageState extends State<SettingsPage> {
               icon: Icons.info_outline_rounded,
               iconColor: AppColor.premiumBlue,
               title: 'SpendTrack Info & Open-Source Licenses',
-              subtitle: AppConstants.appVersion,
+              subtitle: _appVersion,
               onTap: () {
                 showModalBottomSheet<void>(
                   context: context,
                   backgroundColor: Colors.transparent,
-                  builder: (_) => const AboutInfoSheet(),
+                  builder: (_) => AboutInfoSheet(appVersion: _appVersion),
                 );
               },
             ),

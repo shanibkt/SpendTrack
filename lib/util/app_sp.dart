@@ -16,6 +16,8 @@ class AppSp {
   static const String _keySmsPermission = 'sms_permission_granted';
   static const String _keyLastScanIso = 'last_sms_scan_iso';
   static const String _keySmsWatermarkIso = 'sms_watermark_iso';
+  static const String _keyImportedCsvMinMs = 'imported_csv_min_ms';
+  static const String _keyImportedCsvMaxMs = 'imported_csv_max_ms';
   static const String _keyScanFrequency = 'sms_scan_frequency';
   static const String _keyDetectTransfers = 'detect_transfers';
   static const String _keyDetectRefunds = 'detect_refunds';
@@ -113,6 +115,24 @@ class AppSp {
   static Future<void> clearSmsWatermarkTime() async {
     final p = await _getPrefs();
     await p.remove(_keySmsWatermarkIso);
+  }
+
+  static int? get importedCsvMinMs => _prefs?.getInt(_keyImportedCsvMinMs);
+  static int? get importedCsvMaxMs => _prefs?.getInt(_keyImportedCsvMaxMs);
+
+  static Future<void> setImportedCsvRange({
+    required int minMs,
+    required int maxMs,
+  }) async {
+    final p = await _getPrefs();
+    await p.setInt(_keyImportedCsvMinMs, minMs);
+    await p.setInt(_keyImportedCsvMaxMs, maxMs);
+  }
+
+  static Future<void> clearImportedCsvRange() async {
+    final p = await _getPrefs();
+    await p.remove(_keyImportedCsvMinMs);
+    await p.remove(_keyImportedCsvMaxMs);
   }
 
   static String get scanFrequency =>

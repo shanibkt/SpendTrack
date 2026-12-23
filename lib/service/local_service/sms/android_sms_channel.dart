@@ -144,6 +144,21 @@ class AndroidSmsChannel {
     } catch (_) {}
   }
 
+  /// Reads the installed app version and build number from Android PackageInfo.
+  Future<String> getAppVersion() async {
+    try {
+      final version = await _channel.invokeMethod<String>('getAppVersion');
+      if (version != null && version.trim().isNotEmpty) {
+        return version.trim();
+      }
+      return AppConstants.appVersion;
+    } on MissingPluginException {
+      return AppConstants.appVersion;
+    } on PlatformException {
+      return AppConstants.appVersion;
+    }
+  }
+
   Future<SmsInboxPage> readInboxPage({
     int pageSize = 400,
     int offset = 0,
